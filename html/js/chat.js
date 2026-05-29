@@ -1,6 +1,7 @@
 import { api, streamChat } from './api.js';
 import { loadSettings, state } from './state.js';
 import { toChatMessages } from './parser.js';
+import { renderMarkdown } from './markdown.js';
 
 export function renderMessages(messages) {
   const list = document.getElementById('messageList');
@@ -12,20 +13,12 @@ export function renderMessages(messages) {
   list.scrollTop = list.scrollHeight;
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function renderMessage(message) {
   const label = message.role === 'assistant' ? 'A' : 'U';
   return `
     <article class="message-row ${message.role}">
       <div class="avatar">${label}</div>
-      <div class="bubble">${escapeHtml(message.content)}</div>
+      <div class="bubble markdown-body">${renderMarkdown(message.content)}</div>
     </article>
   `;
 }
@@ -34,7 +27,7 @@ function appendLiveMessage(role) {
   const list = document.getElementById('messageList');
   const row = document.createElement('article');
   row.className = `message-row ${role}`;
-  row.innerHTML = `<div class="avatar">${role === 'assistant' ? 'A' : 'U'}</div><div class="bubble"></div>`;
+  row.innerHTML = `<div class="avatar">${role === 'assistant' ? 'A' : 'U'}</div><div class="bubble markdown-body"></div>`;
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
   return row.querySelector('.bubble');
