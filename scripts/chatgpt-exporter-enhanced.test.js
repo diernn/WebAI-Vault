@@ -44,4 +44,24 @@ assert(
     '必须支持每日自动备份次数限制，并在手动备份后跳过自动备份'
 );
 
+assert(
+    source.includes('getBackupTargetKey') && source.includes('team:${workspaceId}') && source.includes("targets = [{ mode: 'personal', workspaceId: null }]"),
+    '自动备份状态必须按个人空间和每个团队 workspace 分开记录'
+);
+
+assert(
+    source.includes('getCurrentBackupSlot') && source.includes('Math.floor(hoursSinceStart / intervalHours) + 1'),
+    '自动备份必须按 24/次数 的时间窗口计算当前应完成批次'
+);
+
+assert(
+    source.includes('completedSlots') && source.includes('for (let slot = 1; slot <= dueSlot; slot++)'),
+    '自动备份必须能发现缺失时间窗口并立即补备份'
+);
+
+assert(
+    source.includes('getCurrentAccountEmail') && source.includes('accountEmail'),
+    '保存文件名必须带上当前账号邮箱'
+);
+
 console.log('chatgpt-exporter-enhanced tests passed');

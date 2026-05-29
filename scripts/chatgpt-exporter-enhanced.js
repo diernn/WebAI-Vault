@@ -279,10 +279,42 @@
         return { year, month, day, dateKey: `${year}-${month}-${day}` };
     }
 
+    function sanitizeNamePart(value) {
+        return sanitizeFilename(String(value || ''))
+            .replace(/@/g, '_at_')
+            .replace(/\.+/g, '.')
+            .replace(/\s+/g, '_')
+            .replace(/[^a-zA-Z0-9._-]/g, '_')
+            .replace(/^_+|_+$/g, '');
+    }
+
+    function getCurrentAccountEmail() {
+        try {
+            const dataEl = document.getElementById('__NEXT_DATA__');
+            const data = dataEl ? JSON.parse(dataEl.textContent) : null;
+            const user = data?.props?.pageProps?.user;
+            const email = user?.email || user?.account?.email;
+            if (email) return email;
+            const accounts = user?.accounts;
+            if (accounts) {
+                const firstAccount = Object.values(accounts).find(acc => acc?.account?.email || acc?.email);
+                return firstAccount?.account?.email || firstAccount?.email || '';
+            }
+        } catch (_) {}
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const value = localStorage.getItem(localStorage.key(i));
+                const match = value?.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+                if (match) return match[0];
+            }
+        } catch (_) {}
+        return '';
+    }
+
     function buildCloudObjectKey(cfg, baseName, ext, batchNo, date = new Date()) {
         const { year, month, day } = getLocalDateParts(date);
         const prefix = (cfg.pathPrefix || 'backup/ai/chatgpt-export').replace(/^\/|\/$/g, '');
-        const cleanName = sanitizeFilename(baseName).replace(/\s+/g, '_') || 'chatgpt_backup';
+        const cleanName = sanitizeNamePart(baseName) || 'chatgpt_backup';
         return `${prefix}/${year}/${month}-${day}-${cleanName}-${batchNo}.${ext.replace(/^\./, '')}`;
     }
 
@@ -298,29 +330,60 @@
         GM_setValue('autoBackupState', JSON.stringify(state));
     }
 
-    function getTodayBackupState() {
+    function getBackupTargetKey(mode, workspaceId) {
+        return mode === 'team' ? `team:${workspaceId}` : 'personal';
+    }
+
+    function getCurrentBackupSlot(dailyLimit, date = new Date()) {
+        const limit = Math.max(1, Number(dailyLimit || 3));
+        const intervalHours = 24 / limit;
+        const hoursSinceStart = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+        return Math.min(limit, Math.floor(hoursSinceStart / intervalHours) + 1);
+    }
+
+    function getTodayBackupState(targetKey) {
         const { dateKey } = getLocalDateParts();
         const state = loadAutoBackupState();
-        if (state.dateKey !== dateKey) {
-            return { dateKey, autoCount: 0, manualBackupDone: false };
-        }
+        const targets = state.dateKey === dateKey ? (state.targets || {}) : {};
+        const targetState = targets[targetKey] || {};
+        const completedSlots = Array.isArray(targetState.completedSlots)
+            ? targetState.completedSlots.map(Number).filter(Boolean)
+            : [];
         return {
             dateKey,
-            autoCount: Number(state.autoCount || 0),
-            manualBackupDone: !!state.manualBackupDone,
+            targets,
+            targetKey,
+            completedSlots,
+            autoCount: completedSlots.length || Number(targetState.autoCount || 0),
+            manualBackupDone: !!targetState.manualBackupDone,
         };
     }
 
-    function markManualBackupDone() {
-        const state = getTodayBackupState();
-        state.manualBackupDone = true;
-        saveAutoBackupState(state);
+    function saveTodayTargetBackupState(todayState) {
+        const target = todayState.targets[todayState.targetKey] || {};
+        todayState.targets[todayState.targetKey] = Object.assign({}, target, {
+            autoCount: todayState.autoCount,
+            completedSlots: todayState.completedSlots,
+            manualBackupDone: todayState.manualBackupDone,
+        });
+        saveAutoBackupState({
+            dateKey: todayState.dateKey,
+            targets: todayState.targets,
+        });
     }
 
-    function markAutoBackupDone() {
-        const state = getTodayBackupState();
-        state.autoCount += 1;
-        saveAutoBackupState(state);
+    function markManualBackupDone(targetKey) {
+        const state = getTodayBackupState(targetKey);
+        state.manualBackupDone = true;
+        saveTodayTargetBackupState(state);
+    }
+
+    function markAutoBackupDone(targetKey, slot) {
+        const state = getTodayBackupState(targetKey);
+        if (!state.completedSlots.includes(slot)) state.completedSlots.push(slot);
+        state.completedSlots.sort((a, b) => a - b);
+        state.autoCount = state.completedSlots.length;
+        saveTodayTargetBackupState(state);
         return state.autoCount;
     }
 
@@ -504,6 +567,7 @@
             silent = false,
         } = options;
         const btn = getExportButton();
+        const targetKey = getBackupTargetKey(mode, workspaceId);
         btn.disabled = true;
         if (!await ensureAccessToken()) {
             btn.disabled = false;
@@ -546,9 +610,10 @@
             }
 
             btn.textContent = '📄 生成 JSON…';
+            const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
             const baseName = mode === 'team'
-                ? `chatgpt_team_backup_${workspaceId || 'workspace'}`
-                : 'chatgpt_personal_backup';
+                ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
+                : `chatgpt_personal_backup_${accountEmail}`;
             const filename = `${baseName}.json`;
             const blob = downloadLocal
                 ? downloadJsonExport(exportEntries, filename)
@@ -559,13 +624,13 @@
                 const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', batchNo);
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
-                    if (source === 'manual') markManualBackupDone();
+                    if (source === 'manual') markManualBackupDone(targetKey);
                     if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
                 } else {
                     if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
                 }
             } else {
-                if (source === 'manual') markManualBackupDone();
+                if (source === 'manual') markManualBackupDone(targetKey);
                 if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
             }
 
@@ -595,21 +660,34 @@
             const cloudCfg = loadCloudConfig();
             if (!cloudCfg.autoBackupEnabled || !hasCompleteCloudConfig(cloudCfg)) return;
 
-            const state = getTodayBackupState();
+            const targets = [{ mode: 'personal', workspaceId: null }];
+            detectAllWorkspaceIds().forEach(workspaceId => {
+                targets.push({ mode: 'team', workspaceId });
+            });
             const dailyLimit = Math.max(1, Number(cloudCfg.dailyLimit || 3));
-            if (state.manualBackupDone || state.autoCount >= dailyLimit) return;
+            const dueSlot = getCurrentBackupSlot(dailyLimit);
+            const accountEmail = getCurrentAccountEmail();
 
-            const batchNo = state.autoCount + 1;
-            try {
-                await startExportProcess('personal', null, {
-                    downloadLocal: false,
-                    source: 'auto',
-                    batchNo,
-                    silent: true,
-                });
-                markAutoBackupDone();
-            } catch (err) {
-                console.error('[ChatGPT Exporter] 自动备份失败:', err);
+            for (const target of targets) {
+                const targetKey = getBackupTargetKey(target.mode, target.workspaceId);
+                const state = getTodayBackupState(targetKey);
+                if (state.manualBackupDone) continue;
+
+                for (let slot = 1; slot <= dueSlot; slot++) {
+                    if (state.completedSlots.includes(slot)) continue;
+                    try {
+                        await startExportProcess(target.mode, target.workspaceId, {
+                            downloadLocal: false,
+                            source: 'auto',
+                            batchNo: slot,
+                            silent: true,
+                            accountEmail,
+                        });
+                        markAutoBackupDone(targetKey, slot);
+                    } catch (err) {
+                        console.error('[ChatGPT Exporter] 自动备份失败:', targetKey, err);
+                    }
+                }
             }
         }, 5000);
     }
