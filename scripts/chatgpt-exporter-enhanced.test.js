@@ -34,4 +34,14 @@ assert(
     'COS SignKey 必须按官方要求使用 HMAC-SHA1 hex 字符串'
 );
 
+assert(
+    source.includes('buildCloudObjectKey') && source.includes('backup/ai/chatgpt-export') && source.includes('${batchNo}'),
+    '云端路径必须使用 backup/ai/chatgpt-export/{year}/{month}-{date}-{name}-{num}.ext 格式'
+);
+
+assert(
+    source.includes('startAutoBackupIfNeeded') && source.includes('manualBackupDone') && source.includes('dailyLimit'),
+    '必须支持每日自动备份次数限制，并在手动备份后跳过自动备份'
+);
+
 console.log('chatgpt-exporter-enhanced tests passed');

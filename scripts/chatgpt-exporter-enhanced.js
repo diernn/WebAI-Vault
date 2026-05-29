@@ -50,7 +50,9 @@
         bucket: '',
         region: '',                 // OSS: cn-wuhan-lr / COS: ap-guangzhou
         endpoint: '',               // 自定义域名（可选），留空则自动构建
-        pathPrefix: 'chatgpt-export/',
+        pathPrefix: 'backup/ai/chatgpt-export',
+        autoBackupEnabled: true,
+        dailyLimit: 3,
     };
 
     const CLOUD_PROVIDERS = ['oss', 'cos'];
@@ -270,6 +272,62 @@
         return blob;
     }
 
+    function getLocalDateParts(date = new Date()) {
+        const year = String(date.getFullYear());
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return { year, month, day, dateKey: `${year}-${month}-${day}` };
+    }
+
+    function buildCloudObjectKey(cfg, baseName, ext, batchNo, date = new Date()) {
+        const { year, month, day } = getLocalDateParts(date);
+        const prefix = (cfg.pathPrefix || 'backup/ai/chatgpt-export').replace(/^\/|\/$/g, '');
+        const cleanName = sanitizeFilename(baseName).replace(/\s+/g, '_') || 'chatgpt_backup';
+        return `${prefix}/${year}/${month}-${day}-${cleanName}-${batchNo}.${ext.replace(/^\./, '')}`;
+    }
+
+    function loadAutoBackupState() {
+        try {
+            return JSON.parse(GM_getValue('autoBackupState', '{}')) || {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveAutoBackupState(state) {
+        GM_setValue('autoBackupState', JSON.stringify(state));
+    }
+
+    function getTodayBackupState() {
+        const { dateKey } = getLocalDateParts();
+        const state = loadAutoBackupState();
+        if (state.dateKey !== dateKey) {
+            return { dateKey, autoCount: 0, manualBackupDone: false };
+        }
+        return {
+            dateKey,
+            autoCount: Number(state.autoCount || 0),
+            manualBackupDone: !!state.manualBackupDone,
+        };
+    }
+
+    function markManualBackupDone() {
+        const state = getTodayBackupState();
+        state.manualBackupDone = true;
+        saveAutoBackupState(state);
+    }
+
+    function markAutoBackupDone() {
+        const state = getTodayBackupState();
+        state.autoCount += 1;
+        saveAutoBackupState(state);
+        return state.autoCount;
+    }
+
+    function hasCompleteCloudConfig(cfg) {
+        return !!(cfg.enabled && cfg.accessKeyId && cfg.accessKeySecret && cfg.bucket);
+    }
+
     // ============================================================
     // --- Web Crypto 签名工具（浏览器原生，精确可靠）---
     // ============================================================
@@ -438,7 +496,13 @@
     // ============================================================
     // --- 导出流程核心逻辑 ---
     // ============================================================
-    async function startExportProcess(mode, workspaceId) {
+    async function startExportProcess(mode, workspaceId, options = {}) {
+        const {
+            downloadLocal = true,
+            source = 'manual',
+            batchNo = 1,
+            silent = false,
+        } = options;
         const btn = getExportButton();
         btn.disabled = true;
         if (!await ensureAccessToken()) {
@@ -482,23 +546,27 @@
             }
 
             btn.textContent = '📄 生成 JSON…';
-            const date = new Date().toISOString().slice(0, 10);
-            const filename = mode === 'team'
-                ? `chatgpt_team_backup_${workspaceId}_${date}.json`
-                : `chatgpt_personal_backup_${date}.json`;
-            const blob = downloadJsonExport(exportEntries, filename);
+            const baseName = mode === 'team'
+                ? `chatgpt_team_backup_${workspaceId || 'workspace'}`
+                : 'chatgpt_personal_backup';
+            const filename = `${baseName}.json`;
+            const blob = downloadLocal
+                ? downloadJsonExport(exportEntries, filename)
+                : buildJsonExportBlob(exportEntries);
 
-            if (cloudCfg.enabled && cloudCfg.accessKeyId && cloudCfg.accessKeySecret && cloudCfg.bucket) {
+            if (hasCompleteCloudConfig(cloudCfg)) {
                 btn.textContent = '☁️ 上传到云存储…';
-                const prefix = (cloudCfg.pathPrefix || 'chatgpt-export/').replace(/\/$/, '');
-                const result = await cloudUpload(cloudCfg, `${prefix}/${filename}`, blob, 'application/json');
+                const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', batchNo);
+                const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
-                    alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
+                    if (source === 'manual') markManualBackupDone();
+                    if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
                 } else {
-                    alert(`⚠️ 本地 JSON 导出包已下载，但云存储上传失败：${result.message}`);
+                    if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
                 }
             } else {
-                alert('✅ 导出完成！JSON 导出包已下载。');
+                if (source === 'manual') markManualBackupDone();
+                if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
             }
 
             btn.textContent = '✅ 完成';
@@ -514,12 +582,36 @@
     function startScheduledExport(options = {}) {
         const { mode = 'personal', workspaceId = null, autoConfirm = false, source = 'schedule' } = options;
         const proceed = async () => {
-            try { await startExportProcess(mode, workspaceId); }
+            try { await startExportProcess(mode, workspaceId, { source }); }
             catch (err) { console.error('[ChatGPT Exporter] 自动导出失败:', err); }
         };
         if (autoConfirm) { proceed(); return; }
         const modeLabel = mode === 'team' ? '团队空间' : '个人空间';
         if (confirm(`Chrome 扩展请求导出 ${modeLabel} 对话（来源: ${source}）。是否开始？`)) proceed();
+    }
+
+    function startAutoBackupIfNeeded() {
+        setTimeout(async () => {
+            const cloudCfg = loadCloudConfig();
+            if (!cloudCfg.autoBackupEnabled || !hasCompleteCloudConfig(cloudCfg)) return;
+
+            const state = getTodayBackupState();
+            const dailyLimit = Math.max(1, Number(cloudCfg.dailyLimit || 3));
+            if (state.manualBackupDone || state.autoCount >= dailyLimit) return;
+
+            const batchNo = state.autoCount + 1;
+            try {
+                await startExportProcess('personal', null, {
+                    downloadLocal: false,
+                    source: 'auto',
+                    batchNo,
+                    silent: true,
+                });
+                markAutoBackupDone();
+            } catch (err) {
+                console.error('[ChatGPT Exporter] 自动备份失败:', err);
+            }
+        }, 5000);
     }
 
     // ============================================================
@@ -663,6 +755,7 @@
         const po = cfg.provider === 'oss' ? 'selected' : '';
         const pc = cfg.provider === 'cos' ? 'selected' : '';
         const ec = cfg.enabled ? 'checked' : '';
+        const ac = cfg.autoBackupEnabled !== false ? 'checked' : '';
 
         dialog.innerHTML = `
 <h2 style="margin:0 0 20px;font-size:17px;font-weight:700;">☁️ 云存储配置</h2>
@@ -703,7 +796,15 @@
 </div>
 <div style="margin-bottom:14px;">
   <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">存储路径前缀</label>
-  <input id="cc-prefix" type="text" value="${cfg.pathPrefix}" placeholder="chatgpt-export/" style="${S.input}">
+  <input id="cc-prefix" type="text" value="${cfg.pathPrefix}" placeholder="backup/ai/chatgpt-export" style="${S.input}">
+</div>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;cursor:pointer;">
+  <input type="checkbox" id="cc-auto-enabled" ${ac} style="width:16px;height:16px;">
+  <span style="font-weight:600;">启用自动备份（仅上传云端，不下载本地）</span>
+</label>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">每日自动备份次数上限</label>
+  <input id="cc-daily-limit" type="number" min="1" max="24" value="${Number(cfg.dailyLimit || 3)}" style="${S.input}">
 </div>
 <div id="cc-provider-hint" style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;padding:10px 12px;font-size:12px;color:#0369a1;margin-bottom:4px;"></div>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;gap:10px;">
@@ -726,7 +827,9 @@
             bucket: dialog.querySelector('#cc-bucket').value.trim(),
             region: dialog.querySelector('#cc-region').value.trim(),
             endpoint: dialog.querySelector('#cc-endpoint').value.trim(),
-            pathPrefix: dialog.querySelector('#cc-prefix').value.trim() || 'chatgpt-export/',
+            pathPrefix: dialog.querySelector('#cc-prefix').value.trim() || 'backup/ai/chatgpt-export',
+            autoBackupEnabled: dialog.querySelector('#cc-auto-enabled').checked,
+            dailyLimit: Math.max(1, Number(dialog.querySelector('#cc-daily-limit').value || 3)),
         });
 
         const fillProviderConfig = (provider) => {
@@ -737,7 +840,9 @@
             dialog.querySelector('#cc-bucket').value = nextCfg.bucket || '';
             dialog.querySelector('#cc-region').value = nextCfg.region || '';
             dialog.querySelector('#cc-endpoint').value = nextCfg.endpoint || '';
-            dialog.querySelector('#cc-prefix').value = nextCfg.pathPrefix || 'chatgpt-export/';
+            dialog.querySelector('#cc-prefix').value = nextCfg.pathPrefix || 'backup/ai/chatgpt-export';
+            dialog.querySelector('#cc-auto-enabled').checked = nextCfg.autoBackupEnabled !== false;
+            dialog.querySelector('#cc-daily-limit').value = Number(nextCfg.dailyLimit || 3);
         };
 
         const updateHint = () => {
@@ -787,8 +892,7 @@
             }
             setMsg('🔌 测试上传中…', '#6366f1');
             const testContent = `ChatGPT Exporter 连接测试\n时间: ${new Date().toISOString()}\n提供商: ${testCfg.provider}`;
-            const prefix = (testCfg.pathPrefix || 'chatgpt-export/').replace(/\/$/, '');
-            const objectKey = `${prefix}/connection-test.txt`;
+            const objectKey = buildCloudObjectKey(testCfg, 'connection-test', 'txt', 1);
             try {
                 const result = await cloudUpload(testCfg, objectKey, testContent, 'text/plain');
                 if (result.ok) {
@@ -876,7 +980,7 @@
             dialog.innerHTML = html;
 
             if (step === 'initial') {
-                dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null); };
+                dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null, { source: 'manual' }); };
                 dialog.querySelector('#select-team-btn').onclick = () => renderStep('team');
                 dialog.querySelector('#cancel-btn').onclick = closeDialog;
                 dialog.querySelector('#cloud-config-btn').onclick = () => { closeDialog(); showCloudConfigDialog(); };
@@ -892,7 +996,7 @@
                     else if (ie) workspaceId = ie.value.trim();
                     if (!workspaceId) { alert('请选择或输入一个有效的 Team Workspace ID！'); return; }
                     closeDialog();
-                    startExportProcess('team', workspaceId);
+                    startExportProcess('team', workspaceId, { source: 'manual' });
                 };
             }
         };
@@ -923,12 +1027,13 @@
     // --- 脚本启动与外部 API ---
     // ============================================================
     setTimeout(addBtn, 2000);
+    startAutoBackupIfNeeded();
 
     window.ChatGPTExporter = window.ChatGPTExporter || {};
     Object.assign(window.ChatGPTExporter, {
         showDialog: showExportDialog,
         showCloudConfig: showCloudConfigDialog,
-        startManualExport: (mode = 'personal', workspaceId = null) => startExportProcess(mode, workspaceId),
+        startManualExport: (mode = 'personal', workspaceId = null) => startExportProcess(mode, workspaceId, { source: 'manual' }),
         startScheduledExport,
     });
 
