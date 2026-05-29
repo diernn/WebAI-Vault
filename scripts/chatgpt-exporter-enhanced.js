@@ -1,47 +1,120 @@
 // ==UserScript==
-// @name         ChatGPT Universal Exporter (Markdown Support)
-// @version      1.0.0
-// @description  User-centric ZIP exporter with multi-ID support. Supports JSON & Markdown formats. Based on ChatGPT Universal Exporter.
-// @author       huhu
+// @name         ChatGPT Universal Exporter (Cloud Upload)
+// @version      2.1.0
+// @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
+// @author       huhu (cloud upload by Davis)
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
-// @require      https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @connect      *.aliyuncs.com
+// @connect      *.myqcloud.com
+// @connect      *
 // @license      MIT
-// @source       https://greasyfork.org/scripts/538495-chatgpt-universal-exporter
 // @namespace    https://github.com/huhusmang/ChatGPT-Exporter
-// @downloadURL https://update.greasyfork.org/scripts/556233/ChatGPT%20Universal%20Exporter%20%28Markdown%20Support%29.user.js
-// @updateURL https://update.greasyfork.org/scripts/556233/ChatGPT%20Universal%20Exporter%20%28Markdown%20Support%29.meta.js
 // ==/UserScript==
 
 /* ============================================================
-    v1.0.0 变更 (基于原始脚本的Markdown支持增强版)
-    ------------------------------------------------------------
-    • 增加了 Markdown 格式导出支持
-    • 保持了原有的 JSON 导出功能
-    ========================================================== */
+    v2.1.0 变更
+    ------------------------------------------------------------
+    • 签名改用 Web Crypto API（crypto.subtle），彻底解决
+      SignatureDoesNotMatch 问题
+    • OSS 签名：严格按官方规范构造 StringToSign 及 Date 头
+    • COS 签名：严格按官方 HMAC-SHA1 规范实现
+    • 使用 GM_xmlhttpRequest 绕过 ChatGPT 页面 CSP 限制
+    • 使用 GM_setValue / GM_getValue 持久化云存储配置
+    • 直接导出 JSON 文件，不再进行归档打包或压缩
+    ========================================================== */
 
 (function () {
     'use strict';
 
+    // ============================================================
     // --- 配置与全局变量 ---
+    // ============================================================
     const BASE_DELAY = 600;
     const JITTER = 400;
     const PAGE_LIMIT = 100;
     let accessToken = null;
-    let capturedWorkspaceIds = new Set(); // 使用Set存储网络拦截到的ID，确保唯一性
+    let capturedWorkspaceIds = new Set();
 
-    // --- 核心：网络拦截与信息捕获 ---
+    // ============================================================
+    // --- 云存储配置（持久化） ---
+    // ============================================================
+    const DEFAULT_CLOUD_CONFIG = {
+        enabled: false,
+        provider: 'oss',            // 'oss' | 'cos'
+        accessKeyId: '',
+        accessKeySecret: '',
+        bucket: '',
+        region: '',                 // OSS: cn-wuhan-lr / COS: ap-guangzhou
+        endpoint: '',               // 自定义域名（可选），留空则自动构建
+        pathPrefix: 'chatgpt-export/',
+    };
+
+    const CLOUD_PROVIDERS = ['oss', 'cos'];
+
+    function normalizeCloudConfig(cfg) {
+        return Object.assign({}, DEFAULT_CLOUD_CONFIG, cfg || {});
+    }
+
+    function normalizeCloudConfigStore(rawStore) {
+        const legacy = rawStore && !rawStore.configs ? rawStore : null;
+        const savedConfigs = rawStore?.configs || rawStore?.cloudConfigs || {};
+        const activeProvider = CLOUD_PROVIDERS.includes(rawStore?.activeProvider)
+            ? rawStore.activeProvider
+            : (CLOUD_PROVIDERS.includes(legacy?.provider) ? legacy.provider : DEFAULT_CLOUD_CONFIG.provider);
+        const cloudConfigs = {
+            oss: normalizeCloudConfig(savedConfigs.oss || (legacy?.provider === 'oss' ? legacy : null)),
+            cos: normalizeCloudConfig(savedConfigs.cos || (legacy?.provider === 'cos' ? legacy : null)),
+        };
+        cloudConfigs.oss.provider = 'oss';
+        cloudConfigs.cos.provider = 'cos';
+        return { activeProvider, cloudConfigs };
+    }
+
+    function loadCloudConfigStore() {
+        try {
+            const raw = GM_getValue('cloudConfigs', null);
+            if (raw) return normalizeCloudConfigStore(JSON.parse(raw));
+            const legacyRaw = GM_getValue('cloudConfig', null);
+            if (legacyRaw) return normalizeCloudConfigStore(JSON.parse(legacyRaw));
+        } catch (_) {}
+        return normalizeCloudConfigStore(null);
+    }
+
+    function saveCloudConfigStore(store) {
+        const normalized = normalizeCloudConfigStore(store);
+        GM_setValue('cloudConfigs', JSON.stringify({
+            activeProvider: normalized.activeProvider,
+            configs: normalized.cloudConfigs,
+        }));
+    }
+
+    function loadCloudConfig() {
+        const store = loadCloudConfigStore();
+        return Object.assign({}, store.cloudConfigs[store.activeProvider], { provider: store.activeProvider });
+    }
+
+    function saveCloudConfig(cfg) {
+        const store = loadCloudConfigStore();
+        const provider = CLOUD_PROVIDERS.includes(cfg.provider) ? cfg.provider : store.activeProvider;
+        store.activeProvider = provider;
+        store.cloudConfigs[provider] = normalizeCloudConfig(Object.assign({}, cfg, { provider }));
+        saveCloudConfigStore(store);
+    }
+
+    // ============================================================
+    // --- 核心：网络拦截与 Token 捕获 ---
+    // ============================================================
     (function interceptNetwork() {
         const rawFetch = window.fetch;
         window.fetch = async function (resource, options) {
             tryCaptureToken(options?.headers);
             if (options?.headers?.['ChatGPT-Account-Id']) {
                 const id = options.headers['ChatGPT-Account-Id'];
-                if (id && !capturedWorkspaceIds.has(id)) {
-                    console.log('🎯 [Fetch] 捕获到 Workspace ID:', id);
-                    capturedWorkspaceIds.add(id);
-                }
+                if (id && !capturedWorkspaceIds.has(id)) capturedWorkspaceIds.add(id);
             }
             return rawFetch.apply(this, arguments);
         };
@@ -53,10 +126,7 @@
                     try {
                         tryCaptureToken(this.getRequestHeader('Authorization'));
                         const id = this.getRequestHeader('ChatGPT-Account-Id');
-                        if (id && !capturedWorkspaceIds.has(id)) {
-                            console.log('🎯 [XHR] 捕获到 Workspace ID:', id);
-                            capturedWorkspaceIds.add(id);
-                        }
+                        if (id && !capturedWorkspaceIds.has(id)) capturedWorkspaceIds.add(id);
                     } catch (_) {}
                 }
             });
@@ -64,43 +134,38 @@
         };
     })();
 
-    function tryCaptureToken(header) {
-        if (!header) return;
-        const h = typeof header === 'string' ? header : header instanceof Headers ? header.get('Authorization') : header.Authorization || header.authorization;
-        if (h?.startsWith('Bearer ')) {
-        const token = h.slice(7);
-        // [v8.2.0 修复] 在捕获源头增加验证，拒绝已知的无效占位符Token
-        if (token && token.toLowerCase() !== 'dummy') {
-            accessToken = token;
+    function tryCaptureToken(header) {
+        if (!header) return;
+        const h = typeof header === 'string'
+            ? header
+            : header instanceof Headers
+                ? header.get('Authorization')
+                : header.Authorization || header.authorization;
+        if (h?.startsWith('Bearer ')) {
+            const token = h.slice(7);
+            if (token && token.toLowerCase() !== 'dummy') accessToken = token;
         }
-        }
-    }
+    }
 
     async function ensureAccessToken() {
         if (accessToken) return accessToken;
         try {
             const session = await (await fetch('/api/auth/session?unstable_client=true')).json();
-            if (session.accessToken) {
-                accessToken = session.accessToken;
-                return accessToken;
-            }
+            if (session.accessToken) { accessToken = session.accessToken; return accessToken; }
         } catch (_) {}
         alert('无法获取 Access Token。请刷新页面或打开任意一个对话后再试。');
         return null;
     }
 
+    // ============================================================
     // --- 辅助函数 ---
+    // ============================================================
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const jitter = () => BASE_DELAY + Math.random() * JITTER;
     const sanitizeFilename = (name) => name.replace(/[\/\\?%*:|"<>]/g, '-').trim();
 
-    /**
-     * [新增] 从Cookie中获取 oai-device-id
-     * @returns {string|null} - 返回设备ID或null
-     */
     function getOaiDeviceId() {
-        const cookieString = document.cookie;
-        const match = cookieString.match(/oai-did=([^;]+)/);
+        const match = document.cookie.match(/oai-did=([^;]+)/);
         return match ? match[1] : null;
     }
 
@@ -108,17 +173,13 @@
         const convId = convData.conversation_id || '';
         const shortId = convId.includes('-') ? convId.split('-').pop() : (convId || Date.now().toString(36));
         let baseName = convData.title;
-        if (!baseName || baseName.trim().toLowerCase() === 'new chat') {
-            baseName = 'Untitled Conversation';
-        }
+        if (!baseName || baseName.trim().toLowerCase() === 'new chat') baseName = 'Untitled Conversation';
         return `${sanitizeFilename(baseName)}_${shortId}.json`;
     }
 
     function generateMarkdownFilename(convData) {
         const jsonName = generateUniqueFilename(convData);
-        return jsonName.endsWith('.json')
-            ? `${jsonName.slice(0, -5)}.md`
-            : `${jsonName}.md`;
+        return jsonName.endsWith('.json') ? `${jsonName.slice(0, -5)}.md` : `${jsonName}.md`;
     }
 
     function cleanMessageContent(text) {
@@ -132,7 +193,6 @@
     function extractConversationMessages(convData) {
         const mapping = convData?.mapping;
         if (!mapping) return [];
-
         const messages = [];
         const mappingKeys = Object.keys(mapping);
         const rootId = mapping['client-created-root']
@@ -145,7 +205,6 @@
             visited.add(nodeId);
             const node = mapping[nodeId];
             if (!node) return;
-
             const msg = node.message;
             if (msg) {
                 const author = msg.author?.role;
@@ -156,48 +215,28 @@
                     if (content?.content_type === 'text' && Array.isArray(content.parts)) {
                         const rawText = content.parts
                             .map(part => typeof part === 'string' ? part : (part?.text ?? ''))
-                            .filter(Boolean)
-                            .join('\n');
+                            .filter(Boolean).join('\n');
                         const cleaned = cleanMessageContent(rawText);
-                        if (cleaned) {
-                            messages.push({
-                                role: author,
-                                content: cleaned,
-                                create_time: msg.create_time || null
-                            });
-                        }
+                        if (cleaned) messages.push({ role: author, content: cleaned, create_time: msg.create_time || null });
                     }
                 }
             }
-
-            if (Array.isArray(node.children)) {
-                node.children.forEach(childId => traverse(childId));
-            }
+            if (Array.isArray(node.children)) node.children.forEach(childId => traverse(childId));
         };
 
-        if (rootId) {
-            traverse(rootId);
-        } else {
-            mappingKeys.forEach(traverse);
-        }
-
+        if (rootId) traverse(rootId); else mappingKeys.forEach(traverse);
         return messages;
     }
 
     function convertConversationToMarkdown(convData) {
         const messages = extractConversationMessages(convData);
-        if (messages.length === 0) {
-            return '# Conversation\nNo visible user or assistant messages were exported.\n';
-        }
-
+        if (messages.length === 0) return '# Conversation\nNo visible user or assistant messages were exported.\n';
         const mdLines = [];
         messages.forEach(msg => {
-            const roleLabel = msg.role === 'user' ? '# User' : '# Assistant';
-            mdLines.push(roleLabel);
+            mdLines.push(msg.role === 'user' ? '# User' : '# Assistant');
             mdLines.push(msg.content);
             mdLines.push('');
         });
-
         return mdLines.join('\n').trim() + '\n';
     }
 
@@ -211,124 +250,293 @@
         URL.revokeObjectURL(a.href);
     }
 
-    // --- 导出流程核心逻辑 ---
-    function getExportButton() {
-        let btn = document.getElementById('gpt-rescue-btn');
-        if (!btn) {
-            btn = document.createElement('button');
-            btn.id = 'gpt-rescue-btn';
-            btn.style.display = 'none';
-            btn.textContent = 'Export Conversations';
-            document.body.appendChild(btn);
-        }
-        return btn;
+    function addExportFile(exportEntries, path, content) {
+        exportEntries.push({ path, content });
     }
 
+    function buildJsonExportBlob(exportEntries) {
+        const payload = {
+            exported_at: new Date().toISOString(),
+            format: 'chatgpt-exporter-plain-json-v1',
+            note: '本文件保留每个导出文件的相对路径和内容。',
+            files: exportEntries,
+        };
+        return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    }
+
+    function downloadJsonExport(exportEntries, filename) {
+        const blob = buildJsonExportBlob(exportEntries);
+        downloadFile(blob, filename);
+        return blob;
+    }
+
+    // ============================================================
+    // --- Web Crypto 签名工具（浏览器原生，精确可靠）---
+    // ============================================================
+
+    /**
+     * HMAC-SHA1，返回 base64 字符串。
+     * key / data 均接受 string（UTF-8 编码）或 ArrayBuffer / Uint8Array（raw bytes）。
+     */
+    async function hmacSha1Base64(key, data) {
+        const enc = new TextEncoder();
+        const keyBytes = (typeof key === 'string') ? enc.encode(key) : key;
+        const dataBytes = (typeof data === 'string') ? enc.encode(data) : data;
+        const cryptoKey = await crypto.subtle.importKey(
+            'raw', keyBytes,
+            { name: 'HMAC', hash: 'SHA-1' },
+            false, ['sign']
+        );
+        const sig = await crypto.subtle.sign('HMAC', cryptoKey, dataBytes);
+        return btoa(String.fromCharCode(...new Uint8Array(sig)));
+    }
+
+    /**
+     * HMAC-SHA1，返回原始 Uint8Array bytes（供 COS 二次签名用）。
+     */
+    async function hmacSha1Raw(key, data) {
+        const enc = new TextEncoder();
+        const keyBytes = (typeof key === 'string') ? enc.encode(key) : key;
+        const dataBytes = (typeof data === 'string') ? enc.encode(data) : data;
+        const cryptoKey = await crypto.subtle.importKey(
+            'raw', keyBytes,
+            { name: 'HMAC', hash: 'SHA-1' },
+            false, ['sign']
+        );
+        const sig = await crypto.subtle.sign('HMAC', cryptoKey, dataBytes);
+        return new Uint8Array(sig);
+    }
+
+    async function hmacSha1Hex(key, data) {
+        const sigRaw = await hmacSha1Raw(key, data);
+        return Array.from(sigRaw).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    /**
+     * SHA-1 hex，供 COS httpStringHash 使用。
+     */
+    async function sha1Hex(data) {
+        const enc = new TextEncoder();
+        const bytes = (typeof data === 'string') ? enc.encode(data) : data;
+        const hash = await crypto.subtle.digest('SHA-1', bytes);
+        return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // ============================================================
+    // --- 阿里云 OSS 签名（Signature V1）---
+    // 官方文档：https://help.aliyun.com/document_detail/31951.html
+    // StringToSign = "PUT\n\n{ContentType}\n{Date}\n/{Bucket}/{Key}"
+    // Authorization = "OSS {AK}:{Base64(HMAC-SHA1(SK, StringToSign))}"
+    // ============================================================
+    async function buildOssUploadParams(cfg, objectKey, contentType) {
+        // OSS 要求 Date 格式：RFC 7231 / HTTP-date，例如 "Mon, 02 Jan 2006 15:04:05 GMT"
+        const date = new Date().toUTCString();
+        // 严格按文档：PUT\n{ContentMD5}\n{ContentType}\n{Date}\n{CanonicalizedOSSHeaders}{CanonicalizedResource}
+        // ContentMD5 留空；无自定义 oss- 头所以 CanonicalizedOSSHeaders 为空
+        const stringToSign = `PUT\n\n${contentType}\n${date}\n/${cfg.bucket}/${objectKey}`;
+        const signature = await hmacSha1Base64(cfg.accessKeySecret, stringToSign);
+        const authorization = `OSS ${cfg.accessKeyId}:${signature}`;
+        const endpoint = cfg.endpoint
+            ? cfg.endpoint.replace(/\/$/, '')
+            : `https://${cfg.bucket}.oss-${cfg.region}.aliyuncs.com`;
+        return {
+            url: `${endpoint}/${objectKey}`,
+            headers: {
+                'Authorization': authorization,
+                'Content-Type': contentType,
+                'Date': date,
+            },
+        };
+    }
+
+    // ============================================================
+    // --- 腾讯云 COS 签名（XML API, q-sign-algorithm=sha1）---
+    // 官方文档：https://cloud.tencent.com/document/product/436/7778
+    // ============================================================
+    async function buildCosUploadParams(cfg, objectKey, contentType) {
+        const now = Math.floor(Date.now() / 1000);
+        const expire = now + 3600;
+        const keyTime = `${now};${expire}`;
+
+        // Step 1：SignKey = HMAC-SHA1(SecretKey, KeyTime) → hex string
+        const signKeyHex = await hmacSha1Hex(cfg.accessKeySecret, keyTime);
+
+        // Step 2：HttpString
+        // 签名的 Header 只包含 content-type（key 小写，value URL编码）
+        const encodedContentType = encodeURIComponent(contentType);
+        const httpString = `put\n/${objectKey}\n\ncontent-type=${encodedContentType}\n`;
+
+        // Step 3：StringToSign = "sha1\n{KeyTime}\n{SHA1(HttpString)}\n"
+        const httpStringHash = await sha1Hex(httpString);
+        const stringToSign = `sha1\n${keyTime}\n${httpStringHash}\n`;
+
+        // Step 4：Signature = HMAC-SHA1(SignKey, StringToSign) → hex
+        const signature = await hmacSha1Hex(signKeyHex, stringToSign);
+
+        const authorization = [
+            'q-sign-algorithm=sha1',
+            `q-ak=${cfg.accessKeyId}`,
+            `q-sign-time=${keyTime}`,
+            `q-key-time=${keyTime}`,
+            'q-header-list=content-type',
+            'q-url-param-list=',
+            `q-signature=${signature}`,
+        ].join('&');
+
+        const endpoint = cfg.endpoint
+            ? cfg.endpoint.replace(/\/$/, '')
+            : `https://${cfg.bucket}.cos.${cfg.region}.myqcloud.com`;
+        return {
+            url: `${endpoint}/${objectKey}`,
+            headers: {
+                'Authorization': authorization,
+                'Content-Type': contentType,
+            },
+        };
+    }
+
+    // ============================================================
+    // --- GM_xmlhttpRequest PUT（绕过 CSP）---
+    // ============================================================
+    function gmPutRequest(url, headers, body) {
+        return new Promise((resolve) => {
+            GM_xmlhttpRequest({
+                method: 'PUT',
+                url,
+                headers,
+                data: body,
+                responseType: 'text',
+                onload(resp) {
+                    if (resp.status >= 200 && resp.status < 300) {
+                        resolve({ ok: true, status: resp.status, message: 'OK' });
+                    } else {
+                        resolve({ ok: false, status: resp.status, message: resp.responseText || `HTTP ${resp.status}` });
+                    }
+                },
+                onerror(err) { resolve({ ok: false, status: 0, message: String(err.error || '网络错误') }); },
+                ontimeout()  { resolve({ ok: false, status: 0, message: '请求超时' }); },
+                timeout: 120000,
+            });
+        });
+    }
+
+    /**
+     * 上传文本内容到云存储（OSS / COS 统一入口）
+     */
+    async function cloudUpload(cfg, objectKey, content, contentType = 'text/plain') {
+        const cleanKey = objectKey.replace(/^\//, '');
+        if (cfg.provider === 'oss') {
+            const { url, headers } = await buildOssUploadParams(cfg, cleanKey, contentType);
+            return gmPutRequest(url, headers, content);
+        } else if (cfg.provider === 'cos') {
+            const { url, headers } = await buildCosUploadParams(cfg, cleanKey, contentType);
+            return gmPutRequest(url, headers, content);
+        }
+        return { ok: false, status: 0, message: `不支持的云存储类型: ${cfg.provider}` };
+    }
+
+    // ============================================================
+    // --- 导出流程核心逻辑 ---
+    // ============================================================
     async function startExportProcess(mode, workspaceId) {
         const btn = getExportButton();
         btn.disabled = true;
-
         if (!await ensureAccessToken()) {
             btn.disabled = false;
             btn.textContent = 'Export Conversations';
             return;
         }
 
+        const cloudCfg = loadCloudConfig();
         try {
-            const zip = new JSZip();
+            const exportEntries = [];
+
             btn.textContent = '📂 获取项目外对话…';
             const orphanIds = await collectIds(btn, workspaceId, null);
             for (let i = 0; i < orphanIds.length; i++) {
                 btn.textContent = `📥 根目录 (${i + 1}/${orphanIds.length})`;
                 const convData = await getConversation(orphanIds[i], workspaceId);
-                zip.file(generateUniqueFilename(convData), JSON.stringify(convData, null, 2));
-                zip.file(generateMarkdownFilename(convData), convertConversationToMarkdown(convData));
+                const jsonName = generateUniqueFilename(convData);
+                const mdName = generateMarkdownFilename(convData);
+                addExportFile(exportEntries, jsonName, JSON.stringify(convData, null, 2));
+                addExportFile(exportEntries, mdName, convertConversationToMarkdown(convData));
                 await sleep(jitter());
             }
 
             btn.textContent = '🔍 获取项目列表…';
             const projects = await getProjects(workspaceId);
             for (const project of projects) {
-                const projectFolder = zip.folder(sanitizeFilename(project.title));
+                const projectName = sanitizeFilename(project.title);
                 btn.textContent = `📂 项目: ${project.title}`;
                 const projectConvIds = await collectIds(btn, workspaceId, project.id);
                 if (projectConvIds.length === 0) continue;
-
                 for (let i = 0; i < projectConvIds.length; i++) {
-                    btn.textContent = `📥 ${project.title.substring(0,10)}... (${i + 1}/${projectConvIds.length})`;
+                    btn.textContent = `📥 ${project.title.substring(0, 10)}... (${i + 1}/${projectConvIds.length})`;
                     const convData = await getConversation(projectConvIds[i], workspaceId);
-                    projectFolder.file(generateUniqueFilename(convData), JSON.stringify(convData, null, 2));
-                    projectFolder.file(generateMarkdownFilename(convData), convertConversationToMarkdown(convData));
+                    const jsonName = generateUniqueFilename(convData);
+                    const mdName = generateMarkdownFilename(convData);
+                    addExportFile(exportEntries, `${projectName}/${jsonName}`, JSON.stringify(convData, null, 2));
+                    addExportFile(exportEntries, `${projectName}/${mdName}`, convertConversationToMarkdown(convData));
                     await sleep(jitter());
                 }
             }
 
-            btn.textContent = '📦 生成 ZIP 文件…';
-            const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+            btn.textContent = '📄 生成 JSON…';
             const date = new Date().toISOString().slice(0, 10);
             const filename = mode === 'team'
-                ? `chatgpt_team_backup_${workspaceId}_${date}.zip`
-                : `chatgpt_personal_backup_${date}.zip`;
-            downloadFile(blob, filename);
-            alert(`✅ 导出完成！`);
-            btn.textContent = '✅ 完成';
+                ? `chatgpt_team_backup_${workspaceId}_${date}.json`
+                : `chatgpt_personal_backup_${date}.json`;
+            const blob = downloadJsonExport(exportEntries, filename);
 
+            if (cloudCfg.enabled && cloudCfg.accessKeyId && cloudCfg.accessKeySecret && cloudCfg.bucket) {
+                btn.textContent = '☁️ 上传到云存储…';
+                const prefix = (cloudCfg.pathPrefix || 'chatgpt-export/').replace(/\/$/, '');
+                const result = await cloudUpload(cloudCfg, `${prefix}/${filename}`, blob, 'application/json');
+                if (result.ok) {
+                    alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
+                } else {
+                    alert(`⚠️ 本地 JSON 导出包已下载，但云存储上传失败：${result.message}`);
+                }
+            } else {
+                alert('✅ 导出完成！JSON 导出包已下载。');
+            }
+
+            btn.textContent = '✅ 完成';
         } catch (e) {
-            console.error("导出过程中发生严重错误:", e);
-            alert(`导出失败: ${e.message}。详情请查看控制台（F12 -> Console）。`);
+            console.error('[ChatGPT Exporter] 导出错误:', e);
+            alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
             btn.textContent = '⚠️ Error';
         } finally {
-            setTimeout(() => {
-                btn.disabled = false;
-                btn.textContent = 'Export Conversations';
-            }, 3000);
+            setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
         }
     }
 
     function startScheduledExport(options = {}) {
         const { mode = 'personal', workspaceId = null, autoConfirm = false, source = 'schedule' } = options;
         const proceed = async () => {
-            try {
-                await startExportProcess(mode, workspaceId);
-            } catch (err) {
-                console.error('[ChatGPT Exporter] 自动导出失败:', err);
-            }
+            try { await startExportProcess(mode, workspaceId); }
+            catch (err) { console.error('[ChatGPT Exporter] 自动导出失败:', err); }
         };
-
-        if (autoConfirm) {
-            proceed();
-            return;
-        }
-
+        if (autoConfirm) { proceed(); return; }
         const modeLabel = mode === 'team' ? '团队空间' : '个人空间';
-        if (confirm(`Chrome 扩展请求导出 ${modeLabel} 对话（来源: ${source}）。是否开始？`)) {
-            proceed();
-        }
+        if (confirm(`Chrome 扩展请求导出 ${modeLabel} 对话（来源: ${source}）。是否开始？`)) proceed();
     }
 
+    // ============================================================
     // --- API 调用函数 ---
+    // ============================================================
     async function getProjects(workspaceId) {
         if (!workspaceId) return [];
         const deviceId = getOaiDeviceId();
-        if (!deviceId) {
-            throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
-        }
-        const headers = {
-            'Authorization': `Bearer ${accessToken}`,
-            'ChatGPT-Account-Id': workspaceId,
-            'oai-device-id': deviceId
-        };
-        const r = await fetch(`/backend-api/gizmos/snorlax/sidebar`, { headers });
-        if (!r.ok) {
-            console.warn(`获取项目(Gizmo)列表失败 (${r.status})`);
-            return [];
-        }
+        if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'ChatGPT-Account-Id': workspaceId, 'oai-device-id': deviceId };
+        const r = await fetch('/backend-api/gizmos/snorlax/sidebar', { headers });
+        if (!r.ok) { console.warn(`获取项目列表失败 (${r.status})`); return []; }
         const data = await r.json();
         const projects = [];
         data.items?.forEach(item => {
-            if (item?.gizmo?.id && item?.gizmo?.display?.name) {
+            if (item?.gizmo?.id && item?.gizmo?.display?.name)
                 projects.push({ id: item.gizmo.id, title: item.gizmo.display.name });
-            }
         });
         return projects;
     }
@@ -336,14 +544,9 @@
     async function collectIds(btn, workspaceId, gizmoId) {
         const all = new Set();
         const deviceId = getOaiDeviceId();
-        if (!deviceId) {
-            throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
-        }
-        const headers = {
-            'Authorization': `Bearer ${accessToken}`,
-            'oai-device-id': deviceId
-        };
-        if (workspaceId) { headers['ChatGPT-Account-Id'] = workspaceId; }
+        if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'oai-device-id': deviceId };
+        if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
 
         if (gizmoId) {
             let cursor = '0';
@@ -360,7 +563,10 @@
                 let offset = 0, has_more = true, page = 0;
                 do {
                     btn.textContent = `📂 项目外对话 (${is_archived ? 'Archived' : 'Active'} p${++page})`;
-                    const r = await fetch(`/backend-api/conversations?offset=${offset}&limit=${PAGE_LIMIT}&order=updated${is_archived ? '&is_archived=true' : ''}`, { headers });
+                    const r = await fetch(
+                        `/backend-api/conversations?offset=${offset}&limit=${PAGE_LIMIT}&order=updated${is_archived ? '&is_archived=true' : ''}`,
+                        { headers }
+                    );
                     if (!r.ok) throw new Error(`列举项目外对话列表失败 (${r.status})`);
                     const j = await r.json();
                     if (j.items && j.items.length > 0) {
@@ -379,14 +585,9 @@
 
     async function getConversation(id, workspaceId) {
         const deviceId = getOaiDeviceId();
-        if (!deviceId) {
-            throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
-        }
-        const headers = {
-            'Authorization': `Bearer ${accessToken}`,
-            'oai-device-id': deviceId
-        };
-        if (workspaceId) { headers['ChatGPT-Account-Id'] = workspaceId; }
+        if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'oai-device-id': deviceId };
+        if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
         const r = await fetch(`/backend-api/conversation/${id}`, { headers });
         if (!r.ok) throw new Error(`获取对话详情失败 conv ${id} (${r.status})`);
         const j = await r.json();
@@ -394,61 +595,224 @@
         return j;
     }
 
-    // --- UI 相关函数 ---
-    // (UI部分无变动，此处省略以保持简洁)
-    /**
-     * [新增] 全面检测函数，返回所有找到的ID
-     * @returns {string[]} - 返回包含所有唯一Workspace ID的数组
-     */
-    function detectAllWorkspaceIds() {
-        const foundIds = new Set(capturedWorkspaceIds); // 从网络拦截的结果开始
+    // ============================================================
+    // --- UI ---
+    // ============================================================
+    function getExportButton() {
+        let btn = document.getElementById('gpt-rescue-btn');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'gpt-rescue-btn';
+            btn.style.display = 'none';
+            btn.textContent = 'Export Conversations';
+            document.body.appendChild(btn);
+        }
+        return btn;
+    }
 
-        // 扫描 __NEXT_DATA__
+    function detectAllWorkspaceIds() {
+        const foundIds = new Set(capturedWorkspaceIds);
         try {
             const data = JSON.parse(document.getElementById('__NEXT_DATA__').textContent);
-            // 遍历所有账户信息
             const accounts = data?.props?.pageProps?.user?.accounts;
-            if (accounts) {
-                Object.values(accounts).forEach(acc => {
-                    if (acc?.account?.id) {
-                        foundIds.add(acc.account.id);
-                    }
-                });
-            }
-        } catch (e) {}
-
-        // 扫描 localStorage
+            if (accounts) Object.values(accounts).forEach(acc => { if (acc?.account?.id) foundIds.add(acc.account.id); });
+        } catch (_) {}
         try {
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
                 if (key && (key.includes('account') || key.includes('workspace'))) {
                     const value = localStorage.getItem(key);
-                    if (value && /^[a-z0-9]{2,}-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value.replace(/"/g, ''))) {
-                         const extractedId = value.match(/ws-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
-                         if(extractedId) foundIds.add(extractedId[0]);
-                    } else if (value && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value.replace(/"/g, ''))) {
-                         foundIds.add(value.replace(/"/g, ''));
+                    if (value) {
+                        const m = value.match(/ws-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
+                        if (m) foundIds.add(m[0]);
                     }
                 }
             }
-        } catch(e) {}
-
-        console.log('🔍 检测到以下 Workspace IDs:', Array.from(foundIds));
+        } catch (_) {}
         return Array.from(foundIds);
     }
 
-    /**
-     * [重构] 多步骤、用户主导的导出对话框
-     */
+    // --- 输入框 / 按钮公共样式 ---
+    const S = {
+        input: 'width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:7px;font-size:14px;box-sizing:border-box;',
+        btn: (bg) => `padding:9px 18px;border:none;border-radius:8px;background:${bg};color:#fff;cursor:pointer;font-size:14px;font-weight:600;`,
+    };
+
+    // --- 云存储配置弹窗 ---
+    function showCloudConfigDialog() {
+        if (document.getElementById('cloud-config-overlay')) return;
+        const configStore = loadCloudConfigStore();
+        const cfg = loadCloudConfig();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'cloud-config-overlay';
+        Object.assign(overlay.style, {
+            position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+            backgroundColor: 'rgba(0,0,0,0.55)', zIndex: '99999',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: 'system-ui, sans-serif',
+        });
+
+        const dialog = document.createElement('div');
+        Object.assign(dialog.style, {
+            background: '#fff', padding: '28px', borderRadius: '14px',
+            boxShadow: '0 8px 32px rgba(0,0,0,.25)', width: '500px',
+            color: '#222', boxSizing: 'border-box', maxHeight: '90vh', overflowY: 'auto',
+        });
+
+        const po = cfg.provider === 'oss' ? 'selected' : '';
+        const pc = cfg.provider === 'cos' ? 'selected' : '';
+        const ec = cfg.enabled ? 'checked' : '';
+
+        dialog.innerHTML = `
+<h2 style="margin:0 0 20px;font-size:17px;font-weight:700;">☁️ 云存储配置</h2>
+<label style="display:flex;align-items:center;gap:8px;margin-bottom:18px;cursor:pointer;">
+  <input type="checkbox" id="cc-enabled" ${ec} style="width:16px;height:16px;">
+  <span style="font-weight:600;">启用云存储上传（导出完成后自动上传 JSON）</span>
+</label>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">云服务商</label>
+  <select id="cc-provider" style="${S.input}">
+    <option value="oss" ${po}>阿里云 OSS</option>
+    <option value="cos" ${pc}>腾讯云 COS</option>
+  </select>
+</div>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">AccessKey ID</label>
+  <input id="cc-ak" type="text" value="${cfg.accessKeyId}" placeholder="LTAI5t..." style="${S.input}">
+</div>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">AccessKey Secret</label>
+  <input id="cc-sk" type="password" value="${cfg.accessKeySecret}" placeholder="••••••••••••••••" style="${S.input}">
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+  <div>
+    <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">Bucket 名称</label>
+    <input id="cc-bucket" type="text" value="${cfg.bucket}" placeholder="my-bucket" style="${S.input}">
+  </div>
+  <div>
+    <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;" id="cc-region-label">Region</label>
+    <input id="cc-region" type="text" value="${cfg.region}" placeholder="cn-hangzhou" style="${S.input}">
+  </div>
+</div>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">
+    自定义 Endpoint <span style="font-weight:400;color:#888;">（可选，留空自动构建）</span>
+  </label>
+  <input id="cc-endpoint" type="text" value="${cfg.endpoint}" placeholder="https://my-bucket.oss-cn-xxx.aliyuncs.com" style="${S.input}">
+</div>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">存储路径前缀</label>
+  <input id="cc-prefix" type="text" value="${cfg.pathPrefix}" placeholder="chatgpt-export/" style="${S.input}">
+</div>
+<div id="cc-provider-hint" style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;padding:10px 12px;font-size:12px;color:#0369a1;margin-bottom:4px;"></div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;gap:10px;">
+  <button id="cc-test" style="${S.btn('#6366f1')}">🔌 测试连接</button>
+  <div style="display:flex;gap:10px;">
+    <button id="cc-cancel" style="${S.btn('#6b7280')}">取消</button>
+    <button id="cc-save" style="${S.btn('#10a37f')}">保存配置</button>
+  </div>
+</div>
+<div id="cc-msg" style="margin-top:12px;font-size:13px;min-height:20px;text-align:center;"></div>`;
+
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+
+        const readFormConfig = () => ({
+            enabled: dialog.querySelector('#cc-enabled').checked,
+            provider: dialog.querySelector('#cc-provider').value,
+            accessKeyId: dialog.querySelector('#cc-ak').value.trim(),
+            accessKeySecret: dialog.querySelector('#cc-sk').value.trim(),
+            bucket: dialog.querySelector('#cc-bucket').value.trim(),
+            region: dialog.querySelector('#cc-region').value.trim(),
+            endpoint: dialog.querySelector('#cc-endpoint').value.trim(),
+            pathPrefix: dialog.querySelector('#cc-prefix').value.trim() || 'chatgpt-export/',
+        });
+
+        const fillProviderConfig = (provider) => {
+            const nextCfg = configStore.cloudConfigs[provider] || normalizeCloudConfig({ provider });
+            dialog.querySelector('#cc-enabled').checked = !!nextCfg.enabled;
+            dialog.querySelector('#cc-ak').value = nextCfg.accessKeyId || '';
+            dialog.querySelector('#cc-sk').value = nextCfg.accessKeySecret || '';
+            dialog.querySelector('#cc-bucket').value = nextCfg.bucket || '';
+            dialog.querySelector('#cc-region').value = nextCfg.region || '';
+            dialog.querySelector('#cc-endpoint').value = nextCfg.endpoint || '';
+            dialog.querySelector('#cc-prefix').value = nextCfg.pathPrefix || 'chatgpt-export/';
+        };
+
+        const updateHint = () => {
+            const p = dialog.querySelector('#cc-provider').value;
+            const ri = dialog.querySelector('#cc-region');
+            const hl = dialog.querySelector('#cc-region-label');
+            const he = dialog.querySelector('#cc-provider-hint');
+            if (p === 'oss') {
+                ri.placeholder = 'cn-hangzhou';
+                hl.textContent = 'Region（OSS 地域）';
+                he.innerHTML = '⚙️ OSS Region 填地域 ID，如 <code>cn-hangzhou</code>、<code>cn-wuhan-lr</code>。OSS 控制台需开启 CORS：允许所有来源、PUT 方法、Authorization / Content-Type / Date 头。';
+            } else {
+                ri.placeholder = 'ap-guangzhou';
+                hl.textContent = 'Region（COS 地域）';
+                he.innerHTML = '⚙️ COS Region 填地域 ID，如 <code>ap-guangzhou</code>、<code>ap-beijing</code>。COS 控制台需开启 CORS：允许所有来源、PUT 方法、Authorization / Content-Type 头。';
+            }
+        };
+        updateHint();
+        dialog.querySelector('#cc-provider').addEventListener('change', () => {
+            const previousProvider = configStore.activeProvider;
+            configStore.cloudConfigs[previousProvider] = normalizeCloudConfig(Object.assign(readFormConfig(), { provider: previousProvider }));
+            configStore.activeProvider = dialog.querySelector('#cc-provider').value;
+            fillProviderConfig(configStore.activeProvider);
+            updateHint();
+        });
+
+        const msgEl = dialog.querySelector('#cc-msg');
+        const setMsg = (text, color = '#374151') => { msgEl.textContent = text; msgEl.style.color = color; };
+
+        dialog.querySelector('#cc-cancel').onclick = () => document.body.removeChild(overlay);
+        overlay.onclick = (e) => { if (e.target === overlay) document.body.removeChild(overlay); };
+
+        dialog.querySelector('#cc-save').onclick = () => {
+            const newCfg = readFormConfig();
+            configStore.activeProvider = newCfg.provider;
+            configStore.cloudConfigs[newCfg.provider] = normalizeCloudConfig(newCfg);
+            saveCloudConfigStore(configStore);
+            setMsg('✅ 配置已保存！', '#059669');
+            setTimeout(() => document.body.removeChild(overlay), 1200);
+        };
+
+        dialog.querySelector('#cc-test').onclick = async () => {
+            const testCfg = Object.assign(readFormConfig(), { enabled: true });
+            if (!testCfg.accessKeyId || !testCfg.accessKeySecret || !testCfg.bucket) {
+                setMsg('⚠️ 请先填写 AK、SK 和 Bucket 名称。', '#d97706');
+                return;
+            }
+            setMsg('🔌 测试上传中…', '#6366f1');
+            const testContent = `ChatGPT Exporter 连接测试\n时间: ${new Date().toISOString()}\n提供商: ${testCfg.provider}`;
+            const prefix = (testCfg.pathPrefix || 'chatgpt-export/').replace(/\/$/, '');
+            const objectKey = `${prefix}/connection-test.txt`;
+            try {
+                const result = await cloudUpload(testCfg, objectKey, testContent, 'text/plain');
+                if (result.ok) {
+                    setMsg('✅ 连接成功！文件已上传到云存储。', '#059669');
+                } else {
+                    setMsg(`❌ 上传失败 (${result.status})：${result.message}`, '#dc2626');
+                }
+            } catch (e) {
+                setMsg(`❌ 异常：${e.message}`, '#dc2626');
+            }
+        };
+    }
+
+    // --- 主导出对话框 ---
     function showExportDialog() {
         if (document.getElementById('export-dialog-overlay')) return;
 
         const overlay = document.createElement('div');
         overlay.id = 'export-dialog-overlay';
         Object.assign(overlay.style, {
-            position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
-            backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: '99998',
-            display: 'flex', alignItems: 'center', justifyContent: 'center'
+            position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+            backgroundColor: 'rgba(0,0,0,0.5)', zIndex: '99998',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: 'system-ui, sans-serif',
         });
 
         const dialog = document.createElement('div');
@@ -456,99 +820,77 @@
         Object.assign(dialog.style, {
             background: '#fff', padding: '24px', borderRadius: '12px',
             boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '450px',
-            fontFamily: 'sans-serif', color: '#333', boxSizing: 'border-box'
+            color: '#333', boxSizing: 'border-box',
         });
 
         const closeDialog = () => document.body.removeChild(overlay);
 
         const renderStep = (step) => {
+            const cloudCfg = loadCloudConfig();
+            const cloudBadge = cloudCfg.enabled
+                ? `<span style="background:#d1fae5;color:#065f46;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;font-weight:600;">☁️ 云同步已启用</span>`
+                : `<span style="background:#f3f4f6;color:#6b7280;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;">仅本地</span>`;
+
             let html = '';
-            switch (step) {
-                case 'team':
-                    const detectedIds = detectAllWorkspaceIds();
-                    html = `<h2 style="margin-top:0; margin-bottom: 20px; font-size: 18px;">导出团队空间</h2>`;
-
-                    if (detectedIds.length > 1) {
-                        html += `<div style="background: #eef2ff; border: 1px solid #818cf8; border-radius: 8px; padding: 12px; margin-bottom: 20px;">
-                                     <p style="margin: 0 0 12px 0; font-weight: bold; color: #4338ca;">🔎 检测到多个 Workspace，请选择一个:</p>
-                                     <div id="workspace-id-list">`;
-                        detectedIds.forEach((id, index) => {
-                            html += `<label style="display: block; margin-bottom: 8px; padding: 8px; border-radius: 6px; cursor: pointer; border: 1px solid #ddd; background: #fff;">
-                                         <input type="radio" name="workspace_id" value="${id}" ${index === 0 ? 'checked' : ''}>
-                                         <code style="margin-left: 8px; font-family: monospace; color: #555;">${id}</code>
-                                      </label>`;
-                        });
-                        html += `</div></div>`;
-                    } else if (detectedIds.length === 1) {
-                        html += `<div style="background: #f0fdf4; border: 1px solid #4ade80; border-radius: 8px; padding: 12px; margin-bottom: 20px;">
-                                     <p style="margin: 0 0 8px 0; font-weight: bold; color: #166534;">✅ 已自动检测到 Workspace ID:</p>
-                                     <code id="workspace-id-code" style="background: #e0e7ff; padding: 4px 8px; border-radius: 4px; font-family: monospace; color: #4338ca; word-break: break-all;">${detectedIds[0]}</code>
-                                   </div>`;
-                    } else {
-                        html += `<div style="background: #fffbeb; border: 1px solid #facc15; border-radius: 8px; padding: 12px; margin-bottom: 20px;">
-                                     <p style="margin: 0; color: #92400e;">⚠️ 未能自动检测到 Workspace ID。</p>
-                                     <p style="margin: 8px 0 0 0; font-size: 12px; color: #92400e;">请尝试刷新页面或打开一个团队对话，或在下方手动输入。</p>
-                                   </div>
-                                   <label for="team-id-input" style="display: block; margin-bottom: 8px; font-weight: bold;">手动输入 Team Workspace ID:</label>
-                                   <input type="text" id="team-id-input" placeholder="粘贴您的 Workspace ID (ws-...)" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box;">`;
-                    }
-
-                    html += `<div style="display: flex; justify-content: space-between; align-items: center; margin-top: 24px;">
-                                 <button id="back-btn" style="padding: 10px 16px; border: 1px solid #ccc; border-radius: 8px; background: #fff; cursor: pointer;">返回</button>
-                                 <button id="start-team-export-btn" style="padding: 10px 16px; border: none; border-radius: 8px; background: #10a37f; color: #fff; cursor: pointer; font-weight: bold;">开始导出 (ZIP)</button>
-                               </div>`;
-                    break;
-
-                case 'initial':
-                default:
-                    html = `<h2 style="margin-top:0; margin-bottom: 20px; font-size: 18px;">选择要导出的空间</h2>
-                                <div style="display: flex; flex-direction: column; gap: 16px;">
-                                    <button id="select-personal-btn" style="padding: 16px; text-align: left; border: 1px solid #ccc; border-radius: 8px; background: #f9fafb; cursor: pointer; width: 100%;">
-                                        <strong style="font-size: 16px;">个人空间</strong>
-                                        <p style="margin: 4px 0 0 0; color: #666;">导出您个人账户下的所有对话。</p>
-                                    </button>
-                                    <button id="select-team-btn" style="padding: 16px; text-align: left; border: 1px solid #ccc; border-radius: 8px; background: #f9fafb; cursor: pointer; width: 100%;">
-                                        <strong style="font-size: 16px;">团队空间</strong>
-                                        <p style="margin: 4px 0 0 0; color: #666;">导出团队空间下的对话，将自动检测ID。</p>
-                                    </button>
-                                </div>
-                                <div style="display: flex; justify-content: flex-end; margin-top: 24px;">
-                                    <button id="cancel-btn" style="padding: 10px 16px; border: 1px solid #ccc; border-radius: 8px; background: #fff; cursor: pointer;">取消</button>
-                                </div>`;
-                    break;
+            if (step === 'team') {
+                const detectedIds = detectAllWorkspaceIds();
+                html = `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">导出团队空间${cloudBadge}</h2>`;
+                if (detectedIds.length > 1) {
+                    html += `<div style="background:#eef2ff;border:1px solid #818cf8;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0 0 12px;font-weight:bold;color:#4338ca;">🔎 检测到多个 Workspace，请选择:</p><div id="workspace-id-list">`;
+                    detectedIds.forEach((id, i) => {
+                        html += `<label style="display:block;margin-bottom:8px;padding:8px;border-radius:6px;cursor:pointer;border:1px solid #ddd;background:#fff;">
+                            <input type="radio" name="workspace_id" value="${id}" ${i === 0 ? 'checked' : ''}>
+                            <code style="margin-left:8px;font-family:monospace;color:#555;">${id}</code></label>`;
+                    });
+                    html += `</div></div>`;
+                } else if (detectedIds.length === 1) {
+                    html += `<div style="background:#f0fdf4;border:1px solid #4ade80;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0 0 8px;font-weight:bold;color:#166534;">✅ 已自动检测到 Workspace ID:</p>
+                        <code id="workspace-id-code" style="background:#e0e7ff;padding:4px 8px;border-radius:4px;font-family:monospace;color:#4338ca;word-break:break-all;">${detectedIds[0]}</code></div>`;
+                } else {
+                    html += `<div style="background:#fffbeb;border:1px solid #facc15;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0;color:#92400e;">⚠️ 未能自动检测到 Workspace ID。</p>
+                        <p style="margin:8px 0 0;font-size:12px;color:#92400e;">请尝试刷新页面或打开一个团队对话，或在下方手动输入。</p></div>
+                        <label for="team-id-input" style="display:block;margin-bottom:8px;font-weight:bold;">手动输入 Team Workspace ID:</label>
+                        <input type="text" id="team-id-input" placeholder="粘贴您的 Workspace ID (ws-...)" style="${S.input}">`;
+                }
+                html += `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;">
+                    <button id="back-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">返回</button>
+                    <button id="start-team-export-btn" style="${S.btn('#10a37f')}">开始导出 (JSON)</button></div>`;
+            } else {
+                html = `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">选择要导出的空间${cloudBadge}</h2>
+                    <div style="display:flex;flex-direction:column;gap:12px;">
+                        <button id="select-personal-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
+                            <strong style="font-size:16px;">个人空间</strong>
+                            <p style="margin:4px 0 0;color:#666;">导出您个人账户下的所有对话。</p></button>
+                        <button id="select-team-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
+                            <strong style="font-size:16px;">团队空间</strong>
+                            <p style="margin:4px 0 0;color:#666;">导出团队空间下的对话，将自动检测 ID。</p></button>
+                        <button id="cloud-config-btn" style="padding:12px 16px;text-align:left;border:1px dashed #a5b4fc;border-radius:8px;background:#eef2ff;cursor:pointer;width:100%;color:#4338ca;font-weight:600;">
+                            ☁️ 云存储配置（OSS / COS）…</button>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;margin-top:20px;">
+                        <button id="cancel-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">取消</button></div>`;
             }
             dialog.innerHTML = html;
-            attachListeners(step);
-        };
 
-        const attachListeners = (step) => {
             if (step === 'initial') {
-                document.getElementById('select-personal-btn').onclick = () => {
-                    closeDialog();
-                    startExportProcess('personal', null);
-                };
-                document.getElementById('select-team-btn').onclick = () => renderStep('team');
-                document.getElementById('cancel-btn').onclick = closeDialog;
-            } else if (step === 'team') {
-                document.getElementById('back-btn').onclick = () => renderStep('initial');
-                document.getElementById('start-team-export-btn').onclick = () => {
+                dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null); };
+                dialog.querySelector('#select-team-btn').onclick = () => renderStep('team');
+                dialog.querySelector('#cancel-btn').onclick = closeDialog;
+                dialog.querySelector('#cloud-config-btn').onclick = () => { closeDialog(); showCloudConfigDialog(); };
+            } else {
+                dialog.querySelector('#back-btn').onclick = () => renderStep('initial');
+                dialog.querySelector('#start-team-export-btn').onclick = () => {
                     let workspaceId = '';
-                    const radioChecked = document.querySelector('input[name="workspace_id"]:checked');
-                    const codeEl = document.getElementById('workspace-id-code');
-                    const inputEl = document.getElementById('team-id-input');
-
-                    if (radioChecked) {
-                        workspaceId = radioChecked.value;
-                    } else if (codeEl) {
-                        workspaceId = codeEl.textContent;
-                    } else if (inputEl) {
-                        workspaceId = inputEl.value.trim();
-                    }
-
-                    if (!workspaceId) {
-                        alert('请选择或输入一个有效的 Team Workspace ID！');
-                        return;
-                    }
+                    const rc = dialog.querySelector('input[name="workspace_id"]:checked');
+                    const ce = dialog.querySelector('#workspace-id-code');
+                    const ie = dialog.querySelector('#team-id-input');
+                    if (rc) workspaceId = rc.value;
+                    else if (ce) workspaceId = ce.textContent;
+                    else if (ie) workspaceId = ie.value.trim();
+                    if (!workspaceId) { alert('请选择或输入一个有效的 Team Workspace ID！'); return; }
                     closeDialog();
                     startExportProcess('team', workspaceId);
                 };
@@ -561,6 +903,7 @@
         renderStep('initial');
     }
 
+    // --- 悬浮按钮 ---
     function addBtn() {
         if (document.getElementById('gpt-rescue-btn')) return;
         const b = document.createElement('button');
@@ -570,20 +913,23 @@
             position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
             padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
             fontWeight: 'bold', background: '#10a37f', color: '#fff', fontSize: '14px',
-            boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none'
+            boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none',
         });
         b.onclick = showExportDialog;
         document.body.appendChild(b);
     }
 
-    // --- 脚本启动 ---
+    // ============================================================
+    // --- 脚本启动与外部 API ---
+    // ============================================================
     setTimeout(addBtn, 2000);
 
     window.ChatGPTExporter = window.ChatGPTExporter || {};
     Object.assign(window.ChatGPTExporter, {
         showDialog: showExportDialog,
+        showCloudConfig: showCloudConfigDialog,
         startManualExport: (mode = 'personal', workspaceId = null) => startExportProcess(mode, workspaceId),
-        startScheduledExport
+        startScheduledExport,
     });
 
     document.documentElement.setAttribute('data-chatgpt-exporter-ready', '1');
@@ -597,17 +943,10 @@
         if (!api) return;
         try {
             switch (data.action) {
-                case 'START_SCHEDULED_EXPORT':
-                    api.startScheduledExport(data.payload || {});
-                    break;
-                case 'OPEN_DIALOG':
-                    api.showDialog();
-                    break;
-                case 'START_MANUAL_EXPORT':
-                    api.startManualExport(data.payload?.mode, data.payload?.workspaceId);
-                    break;
-                default:
-                    console.warn('[ChatGPT Exporter] 未知命令:', data.action);
+                case 'START_SCHEDULED_EXPORT': api.startScheduledExport(data.payload || {}); break;
+                case 'OPEN_DIALOG': api.showDialog(); break;
+                case 'START_MANUAL_EXPORT': api.startManualExport(data.payload?.mode, data.payload?.workspaceId); break;
+                default: console.warn('[ChatGPT Exporter] 未知命令:', data.action);
             }
         } catch (err) {
             console.error('[ChatGPT Exporter] 处理命令失败:', err);
