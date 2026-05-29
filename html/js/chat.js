@@ -49,11 +49,40 @@ function bindCodeCopyButtons(root) {
   });
 }
 
+function createStreamingMarkdownRenderer(target) {
+  let latestText = '';
+  let pending = false;
+
+  const render = () => {
+    pending = false;
+    target.innerHTML = renderMarkdown(latestText);
+    bindCodeCopyButtons(target);
+    document.getElementById('messageList').scrollTop = document.getElementById('messageList').scrollHeight;
+  };
+
+  return {
+    update(text) {
+      latestText = text;
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(render);
+    },
+    flush(text = latestText) {
+      latestText = text;
+      render();
+    },
+  };
+}
+
 async function typeText(target, text) {
+  const renderer = createStreamingMarkdownRenderer(target);
+  let current = '';
   for (const char of text) {
-    target.textContent += char;
+    current += char;
+    renderer.update(current);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
+  renderer.flush(current);
 }
 
 export async function sendCurrentMessage(userText, options = {}) {
@@ -62,8 +91,9 @@ export async function sendCurrentMessage(userText, options = {}) {
   if (!settings.baseUrl || !settings.apiKey || !settings.model) throw new Error('请先完成 AI 配置');
 
   const userBubble = appendLiveMessage('user');
-  userBubble.textContent = userText;
+  userBubble.innerHTML = renderMarkdown(userText);
   const assistantBubble = appendLiveMessage('assistant');
+  const streamingRenderer = createStreamingMarkdownRenderer(assistantBubble);
 
   const payload = {
     baseUrl: settings.baseUrl,
@@ -80,9 +110,9 @@ export async function sendCurrentMessage(userText, options = {}) {
   } else {
     await streamChat(payload, async (delta) => {
       assistantText += delta;
-      assistantBubble.textContent += delta;
-      document.getElementById('messageList').scrollTop = document.getElementById('messageList').scrollHeight;
+      streamingRenderer.update(assistantText);
     });
+    streamingRenderer.flush(assistantText);
   }
 
   const saved = await api.saveTurn({
