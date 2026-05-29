@@ -10,12 +10,19 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">C</div>
-        <div>
-          <div class="brand-title">Export Reader</div>
-          <div class="brand-subtitle">ChatGPT history</div>
-        </div>
+        <div class="brand-title">ChatGPT</div>
+        <button class="sidebar-toggle" type="button" aria-label="折叠侧边栏">◧</button>
       </div>
+
+      <nav class="nav-list" aria-label="主导航">
+        <button type="button">✎ 新聊天</button>
+        <button type="button">⌕ 搜索聊天</button>
+        <button type="button">▱ 项目</button>
+        <button type="button">▥ 库</button>
+        <button type="button">⌘ 应用</button>
+        <button type="button">● Codex</button>
+        <button type="button">⋯ 更多</button>
+      </nav>
 
       <section class="panel">
         <div class="panel-title">导出文件</div>
@@ -48,8 +55,10 @@
       </section>
 
       <form id="composerForm" class="composer">
+        <button class="composer-plus" type="button" aria-label="添加">＋</button>
         <textarea id="promptInput" rows="1" placeholder="基于当前历史继续提问"></textarea>
-        <button id="sendButton" type="submit">发送</button>
+        <span class="composer-mode">Instant⌄</span>
+        <button id="sendButton" type="submit" aria-label="发送">↑</button>
       </form>
     </main>
   </div>

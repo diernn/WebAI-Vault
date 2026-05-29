@@ -79,7 +79,9 @@ export function renderMarkdown(markdown) {
         index += 1;
       }
       index += 1;
-      blocks.push(`<pre><code data-lang="${escapeHtml(lang)}">${escapeHtml(code.join('\n'))}</code></pre>`);
+      const codeText = escapeHtml(code.join('\n'));
+      const langLabel = lang ? escapeHtml(lang) : 'code';
+      blocks.push(`<div class="code-block"><div class="code-toolbar"><span>${langLabel}</span><button class="copy-code-button" type="button">复制</button></div><pre><code data-lang="${escapeHtml(lang)}">${codeText}</code></pre></div>`);
       continue;
     }
 

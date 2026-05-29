@@ -10,14 +10,13 @@ export function renderMessages(messages) {
     return;
   }
   list.innerHTML = messages.map(renderMessage).join('');
+  bindCodeCopyButtons(list);
   list.scrollTop = list.scrollHeight;
 }
 
 function renderMessage(message) {
-  const label = message.role === 'assistant' ? 'A' : 'U';
   return `
     <article class="message-row ${message.role}">
-      <div class="avatar">${label}</div>
       <div class="bubble markdown-body">${renderMarkdown(message.content)}</div>
     </article>
   `;
@@ -27,10 +26,27 @@ function appendLiveMessage(role) {
   const list = document.getElementById('messageList');
   const row = document.createElement('article');
   row.className = `message-row ${role}`;
-  row.innerHTML = `<div class="avatar">${role === 'assistant' ? 'A' : 'U'}</div><div class="bubble markdown-body"></div>`;
+  row.innerHTML = '<div class="bubble markdown-body"></div>';
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
   return row.querySelector('.bubble');
+}
+
+function bindCodeCopyButtons(root) {
+  root.querySelectorAll('.copy-code-button').forEach(button => {
+    button.addEventListener('click', async () => {
+      const code = button.closest('.code-block')?.querySelector('code')?.textContent || '';
+      if (!code) return;
+      await navigator.clipboard.writeText(code);
+      const oldText = button.textContent;
+      button.classList.add('copied');
+      button.textContent = '已复制';
+      setTimeout(() => {
+        button.textContent = oldText;
+        button.classList.remove('copied');
+      }, 1200);
+    });
+  });
 }
 
 async function typeText(target, text) {
