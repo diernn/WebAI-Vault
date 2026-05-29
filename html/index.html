@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatGPT Export Reader</title>
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">C</div>
+        <div>
+          <div class="brand-title">Export Reader</div>
+          <div class="brand-subtitle">ChatGPT history</div>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel-title">导出文件</div>
+        <select id="exportSelect" class="select"></select>
+      </section>
+
+      <section class="panel grow">
+        <div class="toolbar">
+          <div class="panel-title">历史记录</div>
+          <input id="conversationSearch" class="search" placeholder="搜索标题或内容">
+        </div>
+        <div id="conversationList" class="conversation-list"></div>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="conversationTitle">选择一个历史记录</h1>
+          <p id="conversationMeta">从左侧导入导出文件后读取会话。</p>
+        </div>
+        <button id="settingsButton" class="ghost-button">AI 配置</button>
+      </header>
+
+      <section id="messageList" class="messages" aria-live="polite">
+        <div class="empty-state">
+          <h2>读取导出的 ChatGPT 历史记录</h2>
+          <p>选择一个 JSON 导出文件，再选择会话即可继续对话。</p>
+        </div>
+      </section>
+
+      <form id="composerForm" class="composer">
+        <textarea id="promptInput" rows="1" placeholder="基于当前历史继续提问"></textarea>
+        <button id="sendButton" type="submit">发送</button>
+      </form>
+    </main>
+  </div>
+
+  <dialog id="settingsDialog" class="settings-dialog">
+    <form method="dialog" class="settings-form">
+      <div class="settings-head">
+        <h2>AI 配置</h2>
+        <button class="icon-button" value="cancel" aria-label="关闭">×</button>
+      </div>
+      <label>
+        <span>接口模式</span>
+        <select id="responseMode">
+          <option value="sse">SSE 流式</option>
+          <option value="json">JSON 一次性</option>
+        </select>
+      </label>
+      <label>
+        <span>Base URL</span>
+        <input id="baseUrl" placeholder="https://api.openai.com/v1">
+      </label>
+      <label>
+        <span>API Key</span>
+        <input id="apiKey" type="password" placeholder="sk-...">
+      </label>
+      <label>
+        <span>Model</span>
+        <input id="model" placeholder="gpt-4o-mini">
+      </label>
+      <label>
+        <span>Temperature</span>
+        <input id="temperature" type="number" min="0" max="2" step="0.1">
+      </label>
+      <div class="settings-actions">
+        <button id="saveSettings" class="primary-button" value="default">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

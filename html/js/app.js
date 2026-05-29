@@ -1,0 +1,116 @@
+import { api } from './api.js';
+import { state } from './state.js';
+import { formatTime } from './parser.js';
+import { initSettingsDialog } from './settings.js';
+import { renderMessages, sendCurrentMessage } from './chat.js';
+
+const exportSelect = document.getElementById('exportSelect');
+const conversationList = document.getElementById('conversationList');
+const searchInput = document.getElementById('conversationSearch');
+const titleEl = document.getElementById('conversationTitle');
+const metaEl = document.getElementById('conversationMeta');
+const composerForm = document.getElementById('composerForm');
+const promptInput = document.getElementById('promptInput');
+const sendButton = document.getElementById('sendButton');
+
+function setMeta(text) {
+  metaEl.textContent = text;
+}
+
+function renderExportOptions() {
+  exportSelect.innerHTML = state.exports.map(file => (
+    `<option value="${file.id}">${file.name}</option>`
+  )).join('');
+}
+
+function renderConversationList() {
+  const keyword = searchInput.value.trim().toLowerCase();
+  const items = state.conversations.filter(item => {
+    if (!keyword) return true;
+    return `${item.title} ${item.preview}`.toLowerCase().includes(keyword);
+  });
+  conversationList.innerHTML = items.map(item => `
+    <button class="conversation-item ${item.path === state.currentConversationPath ? 'active' : ''}" data-path="${encodeURIComponent(item.path)}">
+      <div class="conversation-title">${escapeHtml(item.title)}</div>
+      <div class="conversation-preview">${escapeHtml(item.preview || '无预览')}</div>
+    </button>
+  `).join('');
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function loadExports() {
+  const result = await api.listExports();
+  state.exports = result.files;
+  renderExportOptions();
+  if (state.exports[0]) {
+    state.currentExport = state.exports[0].id;
+    exportSelect.value = state.currentExport;
+    await loadConversations(state.currentExport);
+  }
+}
+
+async function loadConversations(file) {
+  setMeta('正在读取导出文件...');
+  state.currentExport = file;
+  state.currentConversationPath = '';
+  state.currentConversation = null;
+  const result = await api.listConversations(file);
+  state.conversations = result.conversations;
+  renderConversationList();
+  titleEl.textContent = '选择一个历史记录';
+  setMeta(`已读取 ${state.conversations.length} 个会话`);
+  renderMessages([]);
+}
+
+async function loadConversation(path) {
+  const result = await api.loadConversation(state.currentExport, path);
+  state.currentConversationPath = path;
+  state.currentConversation = result.conversation;
+  state.messages = result.messages;
+  titleEl.textContent = state.currentConversation.title || '未命名会话';
+  setMeta(`${state.messages.length} 条消息 · ${formatTime(state.currentConversation.update_time || state.currentConversation.create_time)}`);
+  renderConversationList();
+  renderMessages(state.messages);
+}
+
+exportSelect.addEventListener('change', () => loadConversations(exportSelect.value));
+searchInput.addEventListener('input', renderConversationList);
+conversationList.addEventListener('click', (event) => {
+  const button = event.target.closest('.conversation-item');
+  if (!button) return;
+  loadConversation(decodeURIComponent(button.dataset.path));
+});
+
+promptInput.addEventListener('input', () => {
+  promptInput.style.height = 'auto';
+  promptInput.style.height = `${Math.min(promptInput.scrollHeight, 180)}px`;
+});
+
+composerForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = promptInput.value.trim();
+  if (!text) return;
+  promptInput.value = '';
+  promptInput.style.height = 'auto';
+  sendButton.disabled = true;
+  try {
+    await sendCurrentMessage(text);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    sendButton.disabled = false;
+  }
+});
+
+initSettingsDialog();
+loadExports().catch(error => {
+  titleEl.textContent = '读取失败';
+  setMeta(error.message);
+});
