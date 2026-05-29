@@ -47,25 +47,29 @@ function escapeHtml(value) {
 
 async function loadExports() {
   const result = await api.listExports();
-  state.exports = result.files;
+  state.exports = result.files.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
   renderExportOptions();
   if (state.exports[0]) {
     state.currentExport = state.exports[0].id;
     exportSelect.value = state.currentExport;
     await loadConversations(state.currentExport);
+  } else {
+    titleEl.textContent = '没有找到导出记录';
+    setMeta('请先将 JSON 导出文件放入 data/backup/ai/chatgpt-export。');
   }
 }
 
-async function loadConversations(file) {
-  setMeta('正在读取导出文件...');
-  state.currentExport = file;
+async function loadConversations(fileId) {
+  const exportFile = state.exports.find(item => item.id === fileId);
+  setMeta(exportFile ? `正在读取 ${exportFile.name}` : '正在读取导出记录...');
+  state.currentExport = fileId;
   state.currentConversationPath = '';
   state.currentConversation = null;
-  const result = await api.listConversations(file);
+  const result = await api.listConversations(fileId);
   state.conversations = result.conversations;
   renderConversationList();
   titleEl.textContent = '选择一个历史记录';
-  setMeta(`已读取 ${state.conversations.length} 个会话`);
+  setMeta(exportFile ? `${exportFile.name} · ${state.conversations.length} 个会话` : `已读取 ${state.conversations.length} 个会话`);
   renderMessages([]);
 }
 

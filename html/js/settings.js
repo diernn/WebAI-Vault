@@ -9,7 +9,6 @@ export function initSettingsDialog() {
     baseUrl: document.getElementById('baseUrl'),
     apiKey: document.getElementById('apiKey'),
     model: document.getElementById('model'),
-    temperature: document.getElementById('temperature'),
   };
 
   function fill() {
@@ -31,7 +30,6 @@ export function initSettingsDialog() {
       baseUrl: fields.baseUrl.value.trim(),
       apiKey: fields.apiKey.value.trim(),
       model: fields.model.value.trim(),
-      temperature: Number(fields.temperature.value || 0.7),
     });
     dialog.close();
   });

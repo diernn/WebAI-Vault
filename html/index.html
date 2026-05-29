@@ -11,18 +11,7 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-title">ChatGPT</div>
-        <button class="sidebar-toggle" type="button" aria-label="折叠侧边栏">◧</button>
       </div>
-
-      <nav class="nav-list" aria-label="主导航">
-        <button type="button">✎ 新聊天</button>
-        <button type="button">⌕ 搜索聊天</button>
-        <button type="button">▱ 项目</button>
-        <button type="button">▥ 库</button>
-        <button type="button">⌘ 应用</button>
-        <button type="button">● Codex</button>
-        <button type="button">⋯ 更多</button>
-      </nav>
 
       <section class="panel">
         <div class="panel-title">导出文件</div>
@@ -42,7 +31,7 @@
       <header class="topbar">
         <div>
           <h1 id="conversationTitle">选择一个历史记录</h1>
-          <p id="conversationMeta">从左侧导入导出文件后读取会话。</p>
+          <p id="conversationMeta">正在读取本地导出记录。</p>
         </div>
         <button id="settingsButton" class="ghost-button">AI 配置</button>
       </header>
@@ -50,14 +39,12 @@
       <section id="messageList" class="messages" aria-live="polite">
         <div class="empty-state">
           <h2>读取导出的 ChatGPT 历史记录</h2>
-          <p>选择一个 JSON 导出文件，再选择会话即可继续对话。</p>
+          <p>从左侧选择历史记录即可继续对话。</p>
         </div>
       </section>
 
       <form id="composerForm" class="composer">
-        <button class="composer-plus" type="button" aria-label="添加">＋</button>
         <textarea id="promptInput" rows="1" placeholder="基于当前历史继续提问"></textarea>
-        <span class="composer-mode">Instant⌄</span>
         <button id="sendButton" type="submit" aria-label="发送">↑</button>
       </form>
     </main>
@@ -87,10 +74,6 @@
       <label>
         <span>Model</span>
         <input id="model" placeholder="gpt-4o-mini">
-      </label>
-      <label>
-        <span>Temperature</span>
-        <input id="temperature" type="number" min="0" max="2" step="0.1">
       </label>
       <div class="settings-actions">
         <button id="saveSettings" class="primary-button" value="default">保存</button>

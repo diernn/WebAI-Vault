@@ -69,7 +69,6 @@ export async function sendCurrentMessage(userText) {
     baseUrl: settings.baseUrl,
     apiKey: settings.apiKey,
     model: settings.model,
-    temperature: settings.temperature,
     messages: toChatMessages(state.messages, userText),
   };
 
