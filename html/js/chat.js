@@ -7,19 +7,37 @@ export function renderMessages(messages) {
   const list = document.getElementById('messageList');
   if (!messages.length) {
     list.innerHTML = '<div class="empty-state"><h2>没有可显示的消息</h2><p>该会话可能只包含系统消息。</p></div>';
+    renderThreadNavigator(list);
     return;
   }
-  list.innerHTML = messages.map(renderMessage).join('');
+  list.innerHTML = messages.map((message, index) => renderMessage(message, index)).join('');
   bindCodeCopyButtons(list);
+  renderThreadNavigator(list);
   list.scrollTop = list.scrollHeight;
 }
 
-function renderMessage(message) {
+function summarizeForNav(content) {
+  return String(content || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 28);
+}
+
+function renderMessage(message, index) {
+  const navText = message.role === 'user' ? summarizeForNav(message.content) : '';
   return `
-    <article class="message-row ${message.role}">
+    <article class="message-row ${message.role}" id="message-${index}" data-nav-text="${escapeAttribute(navText)}">
       <div class="bubble markdown-body">${renderMarkdown(message.content)}</div>
     </article>
   `;
+}
+
+function escapeAttribute(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function appendLiveMessage(role) {
@@ -47,6 +65,37 @@ function bindCodeCopyButtons(root) {
       }, 1200);
     });
   });
+}
+
+function renderThreadNavigator(list) {
+  document.querySelector('.thread-nav')?.remove();
+  const userRows = [...list.querySelectorAll('.message-row.user[data-nav-text]')]
+    .filter(row => row.dataset.navText);
+  if (userRows.length < 2) return;
+
+  const nav = document.createElement('nav');
+  nav.className = 'thread-nav';
+  nav.setAttribute('aria-label', '对话快捷导航');
+  nav.innerHTML = `
+    <div class="thread-nav-rail">
+      ${userRows.map((row, index) => `<button class="thread-nav-tick ${index === 0 ? 'active' : ''}" type="button" data-target="${row.id}" aria-label="${escapeAttribute(row.dataset.navText)}"></button>`).join('')}
+    </div>
+    <div class="thread-nav-panel">
+      ${userRows.map((row, index) => `
+        <button class="thread-nav-item ${index === 0 ? 'active' : ''}" type="button" data-target="${row.id}">
+          <span>${escapeAttribute(row.dataset.navText)}</span>
+          <i></i>
+        </button>
+      `).join('')}
+    </div>
+  `;
+  nav.addEventListener('click', event => {
+    const button = event.target.closest('[data-target]');
+    if (!button) return;
+    const target = document.getElementById(button.dataset.target);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  document.body.appendChild(nav);
 }
 
 function createStreamingMarkdownRenderer(target) {

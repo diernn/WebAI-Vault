@@ -1,9 +1,13 @@
-# AI Exporter
+# ChatVault
 
-本项目包含两部分：
+**ChatVault 是一个面向任意 AI 聊天产品的本地会话归档与续聊工作台。**
 
-- `scripts/chatgpt-exporter-enhanced.js`：ChatGPT 网页端导出脚本，支持本地 JSON 导出、OSS/COS 云存储上传、自动备份。
-- `html/`：本地 ChatGPT 导出阅读器，支持读取导出 JSON、浏览历史会话、继续对话、AI 配置测试、快捷提示词。
+它的目标不是只做 ChatGPT 导出，而是把不同 AI 产品的历史会话统一沉淀为可搜索、可阅读、可继续对话、可二次处理的本地知识资产。当前版本优先适配 ChatGPT 导出数据，后续可以通过新增导入适配器支持 Claude、DeepSeek、Gemini、通用 OpenAI-compatible 聊天记录等来源。
+
+当前项目包含两部分：
+
+- `scripts/chatgpt-exporter-enhanced.js`：ChatGPT 网页端导出适配器，支持本地 JSON 导出、OSS/COS 云存储上传、自动备份。
+- `html/`：本地 AI 会话阅读器，支持读取导出 JSON、浏览历史会话、继续对话、AI 配置测试、快捷提示词、实时 Markdown 流式渲染。
 
 ## 目录结构
 
@@ -11,14 +15,14 @@
 .
 ├── data/backup/ai/chatgpt-export/      # ChatGPT 导出 JSON 保存目录
 ├── html/
-│   ├── index.html                      # 阅读器页面
+│   ├── index.html                      # ChatVault 阅读器页面
 │   ├── server.js                       # 本地服务/API/LLM 代理
 │   ├── css/app.css                     # 页面样式
 │   ├── js/                             # 前端模块
 │   ├── promts/                         # 快捷提示词模板
 │   └── tests/                          # 本地测试
 └── scripts/
-    ├── chatgpt-exporter-enhanced.js    # Tampermonkey/Userscript 导出脚本
+    ├── chatgpt-exporter-enhanced.js    # ChatGPT Tampermonkey/Userscript 导出适配器
     └── chatgpt-exporter-enhanced.test.js
 ```
 
@@ -43,7 +47,20 @@ $env:PORT=8899
 node "html/server.js"
 ```
 
-## 导出脚本
+如果提示端口已占用：
+
+```text
+端口 8787 已被占用。
+```
+
+说明已有服务在运行，可直接访问 `http://localhost:8787`，或换端口启动：
+
+```powershell
+$env:PORT=8788
+node "html/server.js"
+```
+
+## ChatGPT 导出适配器
 
 将 `scripts/chatgpt-exporter-enhanced.js` 安装到 Tampermonkey 等 Userscript 管理器后，打开 `chatgpt.com` 使用页面右下角导出按钮。
 
@@ -70,7 +87,7 @@ backup/ai/chatgpt-export/{year}/{month}-{date}-{name}-{num}.ext
 backup/ai/chatgpt-export/2026/05-29-chatgpt_personal_backup_user_at_example.com-1.json
 ```
 
-## 本地阅读器
+## ChatVault 本地阅读器
 
 阅读器会扫描：
 
@@ -82,10 +99,12 @@ data/backup/ai/chatgpt-export/**/*.json
 
 - 选择导出文件。
 - 搜索并读取历史会话。
-- 高仿新版 ChatGPT 页面风格。
+- 高仿现代 AI 聊天产品的极简阅读体验，当前视觉参考 GPT-5.5 时代新版 ChatGPT。
 - Markdown 渲染，支持代码块、表格、引用、列表等。
+- SSE 流式响应会实时渲染 Markdown，代码块、列表、标题会随输出逐步成型。
 - 代码块一键复制。
-- 基于当前会话继续对话。
+- 所有弹窗和提示均使用应用内拟态 modal/toast，不使用浏览器原生 `alert/dialog`。
+- 基于当前会话继续对话，模型接口采用 OpenAI-compatible 协议。
 - 用户消息和 AI 回复会写回当前选定 JSON。
 
 ## AI 配置
@@ -103,7 +122,8 @@ data/backup/ai/chatgpt-export/**/*.json
 
 - 前端不会直接请求第三方模型。
 - 所有模型请求都由 `html/server.js` 代理，避免浏览器 CORS 和密钥暴露问题。
-- 本地服务已支持 CORS，允许从不同本地来源访问 API。
+- 本地服务已统一支持 CORS，覆盖 JSON API、提示词 API、静态资源和 SSE。
+- 只要第三方模型支持 OpenAI-compatible `/chat/completions`，理论上都可以接入。
 
 ## 快捷提示词
 
@@ -125,6 +145,13 @@ html/promts/my_prompt.md
 ```
 
 刷新页面后会自动出现在输入框上方的快捷按钮区域。
+
+快捷提示词执行逻辑：
+
+- 必须先选择一个历史会话。
+- 系统会把当前会话上下文与提示词一起发送给模型。
+- 模型回复会写回当前选定 JSON。
+- 适合做一键总结、公众号文章、复盘、待办提取等基于历史会话的二次处理。
 
 ## 测试
 
@@ -175,6 +202,33 @@ http://localhost:8787
 ```
 
 如果从其他本地地址访问，服务端也已提供 CORS 支持。
+
+### 快捷提示词或 SSE 仍提示跨域
+
+确认当前运行的是最新服务。先关闭旧 Node 进程，再启动：
+
+```powershell
+Get-Process node
+Stop-Process -Id <PID>
+node "html/server.js"
+```
+
+也可以直接换端口：
+
+```powershell
+$env:PORT=8788
+node "html/server.js"
+```
+
+### 流式响应 Markdown 没有实时成型
+
+确认 AI 配置中的接口模式为：
+
+```text
+SSE 流式
+```
+
+如果第三方模型不支持 OpenAI 兼容 SSE，会退化为失败或无增量输出。可切换为 `JSON 一次性` 验证模型是否可用。
 
 ### COS 报 SignatureDoesNotMatch
 

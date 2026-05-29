@@ -620,6 +620,107 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   text-align: right;
 }
 
+.thread-nav {
+  position: fixed;
+  top: 50%;
+  right: 18px;
+  z-index: 20;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 36px;
+  min-height: 120px;
+}
+
+.thread-nav-rail {
+  display: grid;
+  gap: 14px;
+  justify-items: end;
+  padding: 10px 0;
+}
+
+.thread-nav-tick {
+  width: 12px;
+  height: 2px;
+  border: 0;
+  border-radius: 99px;
+  background: #cfcfcf;
+  padding: 0;
+}
+
+.thread-nav-tick.active,
+.thread-nav-tick:hover {
+  width: 14px;
+  background: #111;
+}
+
+.thread-nav-panel {
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%) translateX(8px);
+  width: 246px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px;
+  background: rgba(255,255,255,0.96);
+  box-shadow: 0 16px 44px rgba(0,0,0,0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.thread-nav:hover .thread-nav-panel,
+.thread-nav:focus-within .thread-nav-panel {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.thread-nav-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+
+.thread-nav-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-nav-item i {
+  justify-self: end;
+  width: 10px;
+  height: 2px;
+  border-radius: 99px;
+  background: #cfcfcf;
+}
+
+.thread-nav-item:hover,
+.thread-nav-item.active {
+  color: #111;
+  background: #f3f3f3;
+}
+
+.thread-nav-item:hover i,
+.thread-nav-item.active i {
+  width: 14px;
+  background: #111;
+}
+
 @media (max-width: 860px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar {
@@ -637,4 +738,5 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   }
   .messages { padding: 16px 14px 118px; }
   .message-row.user .bubble { max-width: 92%; }
+  .thread-nav { display: none; }
 }
