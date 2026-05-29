@@ -18,7 +18,8 @@ const MIME_TYPES = {
 };
 
 function sendJson(res, statusCode, payload) {
-    res.writeHead(statusCode, Object.assign(corsHeaders(), { 'Content-Type': 'application/json; charset=utf-8' }));
+    applyCors(res);
+    res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(payload));
 }
 
@@ -29,6 +30,12 @@ function corsHeaders() {
         'Access-Control-Allow-Headers': 'Content-Type,Authorization',
         'Access-Control-Max-Age': '86400',
     };
+}
+
+function applyCors(res) {
+    Object.entries(corsHeaders()).forEach(([key, value]) => {
+        res.setHeader(key, value);
+    });
 }
 
 function readJsonBody(req) {
@@ -312,12 +319,13 @@ async function proxySseChat(res, body) {
     });
     if (!response.ok || !response.body) {
         const text = await response.text();
-        res.writeHead(response.status, Object.assign(corsHeaders(), { 'Content-Type': 'text/event-stream; charset=utf-8' }));
+        applyCors(res);
+        res.writeHead(response.status, { 'Content-Type': 'text/event-stream; charset=utf-8' });
         res.end(`event: error\ndata: ${JSON.stringify(text)}\n\n`);
         return;
     }
+    applyCors(res);
     res.writeHead(200, {
-        ...corsHeaders(),
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
@@ -393,18 +401,21 @@ function serveStatic(req, res, pathname) {
     const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
     const filePath = safeResolve(HTML_DIR, relative);
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        res.writeHead(404, corsHeaders());
+        applyCors(res);
+        res.writeHead(404);
         res.end('Not found');
         return;
     }
-    res.writeHead(200, Object.assign(corsHeaders(), { 'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream' }));
+    applyCors(res);
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream' });
     fs.createReadStream(filePath).pipe(res);
 }
 
 function createServer() {
     return http.createServer((req, res) => {
+        applyCors(res);
         if (req.method === 'OPTIONS') {
-            res.writeHead(204, corsHeaders());
+            res.writeHead(204);
             res.end();
             return;
         }
@@ -415,7 +426,19 @@ function createServer() {
 }
 
 if (require.main === module) {
-    createServer().listen(PORT, () => {
+    const server = createServer();
+    server.on('error', (error) => {
+        if (error.code === 'EADDRINUSE') {
+            console.error(`端口 ${PORT} 已被占用。`);
+            console.error(`如果阅读器已经打开，请直接访问 http://localhost:${PORT}`);
+            console.error('如需启动新实例，请使用其他端口，例如：');
+            console.error('$env:PORT=8788; node "html/server.js"');
+            process.exit(1);
+        }
+        console.error(error);
+        process.exit(1);
+    });
+    server.listen(PORT, () => {
         console.log(`ChatGPT Export Reader running at http://localhost:${PORT}`);
     });
 }
