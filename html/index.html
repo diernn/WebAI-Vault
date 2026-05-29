@@ -43,6 +43,8 @@
         </div>
       </section>
 
+      <div id="promptActions" class="prompt-actions" aria-label="快捷提示词"></div>
+
       <form id="composerForm" class="composer">
         <textarea id="promptInput" rows="1" placeholder="基于当前历史继续提问"></textarea>
         <button id="sendButton" type="submit" aria-label="发送">↑</button>
@@ -76,6 +78,8 @@
         <input id="model" placeholder="gpt-4o-mini">
       </label>
       <div class="settings-actions">
+        <button id="testSettings" class="ghost-button" value="default">测试配置</button>
+        <span id="settingsStatus" class="settings-status"></span>
         <button id="saveSettings" class="primary-button" value="default">保存</button>
       </div>
     </form>

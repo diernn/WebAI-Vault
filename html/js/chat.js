@@ -56,7 +56,7 @@ async function typeText(target, text) {
   }
 }
 
-export async function sendCurrentMessage(userText) {
+export async function sendCurrentMessage(userText, options = {}) {
   if (!state.currentExport || !state.currentConversationPath) throw new Error('请先选择一个会话');
   const settings = loadSettings();
   if (!settings.baseUrl || !settings.apiKey || !settings.model) throw new Error('请先完成 AI 配置');
@@ -69,7 +69,7 @@ export async function sendCurrentMessage(userText) {
     baseUrl: settings.baseUrl,
     apiKey: settings.apiKey,
     model: settings.model,
-    messages: toChatMessages(state.messages, userText),
+    messages: options.messages || toChatMessages(state.messages, userText),
   };
 
   let assistantText = '';

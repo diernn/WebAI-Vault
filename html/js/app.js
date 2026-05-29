@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { state } from './state.js';
-import { formatTime } from './parser.js';
+import { formatTime, toChatMessages } from './parser.js';
 import { initSettingsDialog } from './settings.js';
 import { renderMessages, sendCurrentMessage } from './chat.js';
 
@@ -12,6 +12,7 @@ const metaEl = document.getElementById('conversationMeta');
 const composerForm = document.getElementById('composerForm');
 const promptInput = document.getElementById('promptInput');
 const sendButton = document.getElementById('sendButton');
+const promptActions = document.getElementById('promptActions');
 
 function setMeta(text) {
   metaEl.textContent = text;
@@ -84,12 +85,43 @@ async function loadConversation(path) {
   renderMessages(state.messages);
 }
 
+async function loadPromptActions() {
+  const result = await api.listPrompts();
+  promptActions.innerHTML = result.prompts.map(prompt => (
+    `<button type="button" class="prompt-action" data-id="${prompt.id}">${escapeHtml(prompt.title)}</button>`
+  )).join('');
+}
+
 exportSelect.addEventListener('change', () => loadConversations(exportSelect.value));
 searchInput.addEventListener('input', renderConversationList);
 conversationList.addEventListener('click', (event) => {
   const button = event.target.closest('.conversation-item');
   if (!button) return;
   loadConversation(decodeURIComponent(button.dataset.path));
+});
+
+promptActions.addEventListener('click', async (event) => {
+  const button = event.target.closest('.prompt-action');
+  if (!button) return;
+  if (!state.currentConversationPath) {
+    alert('请先选择一个会话');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api.loadPrompt(button.dataset.id);
+    const promptText = result.content.trim();
+    const messages = toChatMessages(state.messages);
+    messages.push({
+      role: 'user',
+      content: `${promptText}\n\n请基于上面的当前会话内容执行。`,
+    });
+    await sendCurrentMessage(promptText, { messages });
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 promptInput.addEventListener('input', () => {
@@ -114,6 +146,9 @@ composerForm.addEventListener('submit', async (event) => {
 });
 
 initSettingsDialog();
+loadPromptActions().catch(error => {
+  promptActions.innerHTML = `<span class="prompt-error">${escapeHtml(error.message)}</span>`;
+});
 loadExports().catch(error => {
   titleEl.textContent = '读取失败';
   setMeta(error.message);

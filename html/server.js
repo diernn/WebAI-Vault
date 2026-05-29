@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const HTML_DIR = __dirname;
 const EXPORT_DIR = path.join(ROOT_DIR, 'data', 'backup', 'ai', 'chatgpt-export');
+const PROMPT_DIR = path.join(HTML_DIR, 'promts');
 const PORT = Number(process.env.PORT || 8787);
 
 const MIME_TYPES = {
@@ -221,6 +222,35 @@ function getAssistantTextFromResponse(data) {
     return data?.choices?.[0]?.message?.content || data?.choices?.[0]?.text || '';
 }
 
+function promptTitleFromId(id) {
+    const titles = {
+        summary: '一键总结',
+        wechat_article: '公众号文章编写',
+    };
+    return titles[id] || id.replace(/[-_]/g, ' ');
+}
+
+function listPromptFiles() {
+    if (!fs.existsSync(PROMPT_DIR)) return [];
+    return fs.readdirSync(PROMPT_DIR, { withFileTypes: true })
+        .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
+        .map(entry => {
+            const id = entry.name.replace(/\.md$/i, '');
+            return {
+                id,
+                title: promptTitleFromId(id),
+                path: `promts/${entry.name}`,
+            };
+        });
+}
+
+function readPrompt(id) {
+    const filename = `${id}.md`;
+    const filePath = safeResolve(PROMPT_DIR, filename);
+    if (!fs.existsSync(filePath)) throw new Error('提示词不存在');
+    return fs.readFileSync(filePath, 'utf8');
+}
+
 function buildProviderPayload(body, stream) {
     return {
         model: body.model,
@@ -242,6 +272,24 @@ async function proxyJsonChat(res, body) {
     const data = await response.json();
     if (!response.ok) return sendJson(res, response.status, data);
     sendJson(res, 200, { content: getAssistantTextFromResponse(data), raw: data });
+}
+
+async function testAiConfig(res, body) {
+    const response = await fetch(buildChatCompletionsUrl(body.baseUrl), {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${body.apiKey}`,
+        },
+        body: JSON.stringify({
+            model: body.model,
+            messages: [{ role: 'user', content: '请只回复 OK，用于测试模型连接。' }],
+            stream: false,
+        }),
+    });
+    const data = await response.json().catch(async () => ({ error: await response.text() }));
+    if (!response.ok) return sendJson(res, response.status, data);
+    sendJson(res, 200, { ok: true, content: getAssistantTextFromResponse(data), raw: data });
 }
 
 async function proxySseChat(res, body) {
@@ -302,6 +350,13 @@ async function routeApi(req, res, pathname) {
             const url = new URL(req.url, 'http://localhost');
             return sendJson(res, 200, loadConversation(url.searchParams.get('file'), url.searchParams.get('path')));
         }
+        if (req.method === 'GET' && pathname === '/api/prompts') {
+            return sendJson(res, 200, { prompts: listPromptFiles() });
+        }
+        if (req.method === 'GET' && pathname === '/api/prompt') {
+            const url = new URL(req.url, 'http://localhost');
+            return sendJson(res, 200, { content: readPrompt(url.searchParams.get('id')) });
+        }
         if (req.method === 'POST' && pathname === '/api/save-turn') {
             const body = await readJsonBody(req);
             const loaded = loadConversation(body.file, body.path);
@@ -311,6 +366,9 @@ async function routeApi(req, res, pathname) {
         }
         if (req.method === 'POST' && pathname === '/api/chat-json') {
             return proxyJsonChat(res, await readJsonBody(req));
+        }
+        if (req.method === 'POST' && pathname === '/api/test-ai') {
+            return testAiConfig(res, await readJsonBody(req));
         }
         if (req.method === 'POST' && pathname === '/api/chat-sse') {
             return proxySseChat(res, await readJsonBody(req));
@@ -352,5 +410,6 @@ module.exports = {
     appendTurnToConversation,
     buildChatCompletionsUrl,
     getAssistantTextFromResponse,
+    listPromptFiles,
     createServer,
 };

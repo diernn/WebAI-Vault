@@ -4,6 +4,7 @@ const {
     appendTurnToConversation,
     buildChatCompletionsUrl,
     getAssistantTextFromResponse,
+    listPromptFiles,
 } = require('../server');
 
 const conversation = {
@@ -61,5 +62,9 @@ assert.strictEqual(
     getAssistantTextFromResponse({ choices: [{ message: { content: '完成' } }] }),
     '完成'
 );
+
+const prompts = listPromptFiles();
+assert(prompts.some(item => item.id === 'summary'), '必须提供一键总结提示词');
+assert(prompts.some(item => item.id === 'wechat_article'), '必须提供公众号文章编写提示词');
 
 console.log('server tests passed');
