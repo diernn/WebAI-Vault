@@ -483,7 +483,24 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 .composer button[type="submit"]:hover { background: #2f2f2f; }
 
-.settings-dialog {
+.modal-overlay,
+.app-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0,0,0,0.28);
+  backdrop-filter: blur(2px);
+}
+
+.modal-overlay[hidden] {
+  display: none;
+}
+
+.settings-dialog,
+.app-modal {
   width: min(540px, calc(100vw - 32px));
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -491,8 +508,6 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   background: #fff;
   box-shadow: 0 24px 80px rgba(0,0,0,0.22);
 }
-
-.settings-dialog::backdrop { background: rgba(0,0,0,0.28); }
 
 .settings-form {
   display: grid;
@@ -506,7 +521,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   justify-content: space-between;
 }
 
-.settings-head h2 {
+.settings-head h2,
+.app-modal-head h2 {
   margin: 0;
   font-size: 19px;
 }
@@ -527,6 +543,73 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.app-modal {
+  padding: 22px;
+}
+
+.app-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.app-modal-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 20px;
+}
+
+.app-modal-close:hover {
+  background: var(--hover);
+}
+
+.app-modal-body {
+  color: var(--muted);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.app-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.app-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 70;
+  max-width: min(420px, calc(100vw - 44px));
+  transform: translateY(10px);
+  opacity: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: rgba(255,255,255,0.96);
+  box-shadow: 0 16px 46px rgba(0,0,0,0.18);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.app-toast.visible {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+.app-toast-error {
+  border-color: #f0b4ad;
+}
+
+.app-toast-success {
+  border-color: #a8d8c4;
 }
 
 .settings-status {

@@ -18,8 +18,17 @@ const MIME_TYPES = {
 };
 
 function sendJson(res, statusCode, payload) {
-    res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(statusCode, Object.assign(corsHeaders(), { 'Content-Type': 'application/json; charset=utf-8' }));
     res.end(JSON.stringify(payload));
+}
+
+function corsHeaders() {
+    return {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+        'Access-Control-Max-Age': '86400',
+    };
 }
 
 function readJsonBody(req) {
@@ -303,11 +312,12 @@ async function proxySseChat(res, body) {
     });
     if (!response.ok || !response.body) {
         const text = await response.text();
-        res.writeHead(response.status, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.writeHead(response.status, Object.assign(corsHeaders(), { 'Content-Type': 'text/event-stream; charset=utf-8' }));
         res.end(`event: error\ndata: ${JSON.stringify(text)}\n\n`);
         return;
     }
     res.writeHead(200, {
+        ...corsHeaders(),
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
@@ -383,16 +393,21 @@ function serveStatic(req, res, pathname) {
     const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
     const filePath = safeResolve(HTML_DIR, relative);
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        res.writeHead(404);
+        res.writeHead(404, corsHeaders());
         res.end('Not found');
         return;
     }
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream' });
+    res.writeHead(200, Object.assign(corsHeaders(), { 'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream' }));
     fs.createReadStream(filePath).pipe(res);
 }
 
 function createServer() {
     return http.createServer((req, res) => {
+        if (req.method === 'OPTIONS') {
+            res.writeHead(204, corsHeaders());
+            res.end();
+            return;
+        }
         const url = new URL(req.url, 'http://localhost');
         if (url.pathname.startsWith('/api/')) routeApi(req, res, url.pathname);
         else serveStatic(req, res, url.pathname);

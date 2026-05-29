@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { formatTime, toChatMessages } from './parser.js';
 import { initSettingsDialog } from './settings.js';
 import { renderMessages, sendCurrentMessage } from './chat.js';
+import { showAppModal } from './modal.js';
 
 const exportSelect = document.getElementById('exportSelect');
 const conversationList = document.getElementById('conversationList');
@@ -104,7 +105,7 @@ promptActions.addEventListener('click', async (event) => {
   const button = event.target.closest('.prompt-action');
   if (!button) return;
   if (!state.currentConversationPath) {
-    alert('请先选择一个会话');
+    showAppModal({ title: '请选择会话', message: '快捷提示词需要基于当前选定会话执行。' });
     return;
   }
   button.disabled = true;
@@ -118,7 +119,7 @@ promptActions.addEventListener('click', async (event) => {
     });
     await sendCurrentMessage(promptText, { messages });
   } catch (error) {
-    alert(error.message);
+    showAppModal({ title: '执行失败', message: error.message, tone: 'error' });
   } finally {
     button.disabled = false;
   }
@@ -139,7 +140,7 @@ composerForm.addEventListener('submit', async (event) => {
   try {
     await sendCurrentMessage(text);
   } catch (error) {
-    alert(error.message);
+    showAppModal({ title: '发送失败', message: error.message, tone: 'error' });
   } finally {
     sendButton.disabled = false;
   }

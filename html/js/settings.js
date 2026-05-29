@@ -1,9 +1,11 @@
 import { loadSettings, saveSettings } from './state.js';
 import { api } from './api.js';
+import { showToast } from './modal.js';
 
 export function initSettingsDialog() {
   const dialog = document.getElementById('settingsDialog');
   const openButton = document.getElementById('settingsButton');
+  const closeButton = document.getElementById('closeSettings');
   const saveButton = document.getElementById('saveSettings');
   const testButton = document.getElementById('testSettings');
   const statusEl = document.getElementById('settingsStatus');
@@ -23,7 +25,16 @@ export function initSettingsDialog() {
 
   openButton.addEventListener('click', () => {
     fill();
-    dialog.showModal();
+    dialog.hidden = false;
+    fields.baseUrl.focus();
+  });
+
+  closeButton.addEventListener('click', () => {
+    dialog.hidden = true;
+  });
+
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.hidden = true;
   });
 
   saveButton.addEventListener('click', (event) => {
@@ -34,7 +45,8 @@ export function initSettingsDialog() {
       apiKey: fields.apiKey.value.trim(),
       model: fields.model.value.trim(),
     });
-    dialog.close();
+    dialog.hidden = true;
+    showToast('AI 配置已保存', 'success');
   });
 
   testButton.addEventListener('click', async (event) => {
@@ -47,8 +59,10 @@ export function initSettingsDialog() {
         model: fields.model.value.trim(),
       });
       statusEl.textContent = result.ok ? '连接正常' : '测试失败';
+      if (result.ok) showToast('AI 配置连接正常', 'success');
     } catch (error) {
       statusEl.textContent = `测试失败：${error.message}`;
+      showToast(`测试失败：${error.message}`, 'error');
     }
   });
 

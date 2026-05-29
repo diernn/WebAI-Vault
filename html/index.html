@@ -52,11 +52,11 @@
     </main>
   </div>
 
-  <dialog id="settingsDialog" class="settings-dialog">
-    <form method="dialog" class="settings-form">
+  <div id="settingsDialog" class="modal-overlay" hidden>
+    <form class="settings-dialog settings-form">
       <div class="settings-head">
         <h2>AI 配置</h2>
-        <button class="icon-button" value="cancel" aria-label="关闭">×</button>
+        <button id="closeSettings" class="icon-button" type="button" aria-label="关闭">×</button>
       </div>
       <label>
         <span>接口模式</span>
@@ -83,7 +83,7 @@
         <button id="saveSettings" class="primary-button" value="default">保存</button>
       </div>
     </form>
-  </dialog>
+  </div>
 
   <script type="module" src="./js/app.js"></script>
 </body>
