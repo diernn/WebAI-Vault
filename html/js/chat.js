@@ -78,11 +78,11 @@ function renderThreadNavigator(list) {
   nav.setAttribute('aria-label', '对话快捷导航');
   nav.innerHTML = `
     <div class="thread-nav-rail">
-      ${userRows.map((row, index) => `<button class="thread-nav-tick ${index === 0 ? 'active' : ''}" type="button" data-target="${row.id}" aria-label="${escapeAttribute(row.dataset.navText)}"></button>`).join('')}
+      ${userRows.map((row, index) => `<button class="thread-nav-tick ${index === 0 ? 'active' : ''}" type="button" data-index="${index}" data-target="${row.id}" aria-label="${escapeAttribute(row.dataset.navText)}"></button>`).join('')}
     </div>
     <div class="thread-nav-panel">
       ${userRows.map((row, index) => `
-        <button class="thread-nav-item ${index === 0 ? 'active' : ''}" type="button" data-target="${row.id}">
+        <button class="thread-nav-item ${index === 0 ? 'active' : ''}" type="button" data-index="${index}" data-target="${row.id}">
           <span>${escapeAttribute(row.dataset.navText)}</span>
           <i></i>
         </button>
@@ -93,9 +93,77 @@ function renderThreadNavigator(list) {
     const button = event.target.closest('[data-target]');
     if (!button) return;
     const target = document.getElementById(button.dataset.target);
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (target) {
+      lockThreadNavActive(nav, Number(button.dataset.index));
+      scrollMessageToTop(list, target);
+    }
   });
+  bindThreadNavScrollSync(nav, list);
   document.body.appendChild(nav);
+}
+
+function setThreadNavActive(nav, activeIndex) {
+  nav.querySelectorAll('[data-index]').forEach(item => {
+    item.classList.toggle('active', Number(item.dataset.index) === activeIndex);
+  });
+}
+
+function lockThreadNavActive(nav, activeIndex) {
+  if (nav._activeLockTimer) clearTimeout(nav._activeLockTimer);
+  nav.dataset.lockedIndex = String(activeIndex);
+  setThreadNavActive(nav, activeIndex);
+  nav._activeLockTimer = setTimeout(() => {
+    delete nav.dataset.lockedIndex;
+  }, 900);
+}
+
+function updateThreadNavActiveOnScroll(nav, list) {
+  if (nav.dataset.lockedIndex !== undefined) {
+    setThreadNavActive(nav, Number(nav.dataset.lockedIndex));
+    return;
+  }
+  const userRows = [...list.querySelectorAll('.message-row.user[data-nav-text]')];
+  const anchorTop = list.scrollHeight > list.clientHeight + 1
+    ? list.getBoundingClientRect().top + 16
+    : 16;
+  let activeIndex = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  userRows.forEach((row, index) => {
+    const distance = Math.abs(row.getBoundingClientRect().top - anchorTop);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      activeIndex = index;
+    }
+  });
+  setThreadNavActive(nav, activeIndex);
+}
+
+function bindThreadNavScrollSync(nav, list) {
+  let pending = false;
+  const sync = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      updateThreadNavActiveOnScroll(nav, list);
+    });
+  };
+  list.addEventListener('scroll', sync, { passive: true });
+  window.addEventListener('scroll', sync, { passive: true });
+}
+
+function scrollMessageToTop(list, target) {
+  const topPadding = 12;
+  if (list.scrollHeight > list.clientHeight + 1) {
+    const listRect = list.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const nextTop = list.scrollTop + targetRect.top - listRect.top - topPadding;
+    list.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    return;
+  }
+
+  const pageTop = target.getBoundingClientRect().top + window.scrollY - topPadding;
+  window.scrollTo({ top: Math.max(0, pageTop), behavior: 'smooth' });
 }
 
 function createStreamingMarkdownRenderer(target) {
