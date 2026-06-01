@@ -45,7 +45,9 @@ function renderMediaItem(item, index) {
   const size = [item.width, item.height].filter(Boolean).join(' x ');
   const bytes = item.sizeBytes ? `${(Number(item.sizeBytes) / 1024 / 1024).toFixed(2)} MB` : '';
   const meta = [size, bytes, item.orientation].filter(Boolean).join(' · ');
-  const url = item.url && /^https?:\/\//.test(item.url) ? item.url : '';
+  const url = item.url && !String(item.url).startsWith('sediment://') && !String(item.url).startsWith('file-service://')
+    ? item.url
+    : '';
   const preview = url
     ? `<img src="${escapeAttribute(url)}" alt="${escapeAttribute(title)}" loading="lazy">`
     : `<div class="media-placeholder" aria-label="图片资产指针">

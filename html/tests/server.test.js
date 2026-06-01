@@ -69,6 +69,11 @@ const imageConversation = {
                         height: 941,
                         metadata: {
                             asset_pointer_link: null,
+                            local_export: {
+                                asset_path: 'assets/conv-image/01-file_abc.data-url.txt',
+                                export_file: '2026/06-01-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-4.json',
+                                status: 'embedded_data_url',
+                            },
                             generation: { gen_id: 'gen-1', orientation: 'landscape' },
                         },
                     }],
@@ -86,6 +91,10 @@ assert.strictEqual(imageMessages[0].role, 'assistant');
 assert.strictEqual(imageMessages[0].media.length, 1);
 assert.strictEqual(imageMessages[0].media[0].assetPointer, 'sediment://file_abc');
 assert.strictEqual(imageMessages[0].media[0].width, 1672);
+assert(
+    imageMessages[0].media[0].url.includes('/api/export-asset?file=2026%2F06-01-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-4.json'),
+    '本地导出图片必须通过 /api/export-asset 暴露给前端'
+);
 
 const updated = appendTurnToConversation(conversation, '继续', '可以继续。');
 const updatedMessages = extractConversationMessages(updated);

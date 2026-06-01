@@ -13,6 +13,7 @@ assert(chatSource.includes('window.scrollTo'), '消息容器不可滚动时必�
 assert(chatSource.includes('setThreadNavActive'), '点击导航后必须同步 active 状态');
 assert(chatSource.includes('updateThreadNavActiveOnScroll'), '滚动时必须自动同步 active 状态');
 assert(chatSource.includes('lockThreadNavActive'), '点击导航后必须短暂锁定 active，避免滚动同步回弹');
+assert(chatSource.includes("item.url && !String(item.url).startsWith('sediment://')"), '生成图片必须允许 /api/export-asset 相对地址渲染');
 assert(cssSource.includes('.thread-nav'), '必须提供快捷导航样式');
 assert(cssSource.includes('.thread-nav-panel'), '必须提供悬浮展开面板样式');
 

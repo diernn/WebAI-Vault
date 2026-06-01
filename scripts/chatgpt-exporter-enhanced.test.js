@@ -55,6 +55,16 @@ assert(
     '手动本地备份文件名必须与自动云端备份对象名一致，并使用递增版本号'
 );
 
+const blobCreateIndex = source.indexOf('const blob = downloadLocal');
+const localVersionMarkIndex = source.indexOf('if (downloadLocal) markBackupVersionUsed(targetKey, backupVersion);');
+const cloudUploadBranchIndex = source.indexOf('if (hasCompleteCloudConfig(cloudCfg))');
+assert(
+    blobCreateIndex >= 0 &&
+    localVersionMarkIndex > blobCreateIndex &&
+    localVersionMarkIndex < cloudUploadBranchIndex,
+    '手动本地备份一旦生成下载文件，即使云端上传失败，也必须占用当前版本号，避免下一次复用同名序号'
+);
+
 assert(
     source.includes('startAutoBackupIfNeeded') && source.includes('lastCloudBackupAt') && source.includes('dailyLimit'),
     '必须支持按最近一次云端备份时间和每日次数计算自动备份间隔'
@@ -111,6 +121,18 @@ assert(
     source.includes('blobToDataUrl') &&
     source.includes('addExportFile(exportEntries, assetPath, dataUrl)'),
     '导出阶段必须解析图片资产指针，并保存可访问 URL 或图片二进制 data URL'
+);
+
+assert(
+    source.includes('dataUrlToPngBlob') &&
+    source.includes('uploadCloudImageAssets') &&
+    source.includes('buildCloudImageObjectKey') &&
+    source.includes("source === 'auto'") &&
+    source.includes("cloud_image_object_key") &&
+    source.includes("cloud_image_url") &&
+    source.includes("image/png") &&
+    source.includes('imageAssetCount'),
+    '自动云端备份必须把已抓取的图片资产额外转换为 .png 并上传到同一云端备份目录'
 );
 
 assert(

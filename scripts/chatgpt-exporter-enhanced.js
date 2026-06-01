@@ -341,7 +341,6 @@
             const assetPath = `${cleanBasePath}assets/${convId}/${String(index + 1).padStart(2, '0')}-${fileId}.data-url.txt`;
             part.metadata = part.metadata || {};
             part.metadata.local_export = {
-                asset_path: assetPath,
                 exported_at: new Date().toISOString(),
                 status: 'pointer_only',
             };
@@ -350,6 +349,7 @@
                 if (!fetched) continue;
                 const dataUrl = fetched.dataUrl;
                 addExportFile(exportEntries, assetPath, dataUrl);
+                part.metadata.local_export.asset_path = assetPath;
                 part.metadata.local_export.status = 'embedded_data_url';
                 part.metadata.local_export.source_url = fetched.sourceUrl;
                 part.metadata.local_export.bytes = dataUrl.length;
@@ -824,6 +824,7 @@
             const blob = downloadLocal
                 ? downloadJsonExport(exportEntries, filename)
                 : buildJsonExportBlob(exportEntries);
+            if (downloadLocal) markBackupVersionUsed(targetKey, backupVersion);
 
             if (hasCompleteCloudConfig(cloudCfg)) {
                 btn.textContent = '☁️ 上传到云存储…';
@@ -853,7 +854,6 @@
                     if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
                 }
             } else {
-                if (downloadLocal) markBackupVersionUsed(targetKey, backupVersion);
                 if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
             }
 
