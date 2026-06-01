@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChatGPT Universal Exporter (Cloud Upload)
-// @version      2.1.0
+// @version      2.2.0
 // @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
 // @author       huhu (cloud upload by Davis)
 // @match        https://chatgpt.com/*
@@ -316,6 +316,34 @@
         });
     }
 
+    function dataUrlToPngBlob(dataUrl) {
+        return new Promise((resolve, reject) => {
+            if (!String(dataUrl || '').startsWith('data:image/')) {
+                reject(new Error('图片 data-url 格式无效'));
+                return;
+            }
+            const image = new Image();
+            image.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = image.naturalWidth || image.width;
+                canvas.height = image.naturalHeight || image.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(image, 0, 0);
+                canvas.toBlob(blob => {
+                    if (blob) resolve(blob);
+                    else reject(new Error('PNG 转换失败'));
+                }, 'image/png');
+            };
+            image.onerror = () => reject(new Error('图片载入失败，无法转换 PNG'));
+            image.src = dataUrl;
+        });
+    }
+
+    function buildCloudImageObjectKey(jsonObjectKey, assetPath) {
+        const baseDir = jsonObjectKey.replace(/\/[^/]*$/, '');
+        return `${baseDir}/${assetPath.replace(/\.data-url\.txt$/i, '.png')}`;
+    }
+
     async function fetchImageAssetDataUrl(part, workspaceId) {
         const headers = {};
         if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -330,7 +358,7 @@
         return null;
     }
 
-    async function hydrateConversationImageAssets(convData, exportEntries, basePath, workspaceId) {
+    async function hydrateConversationImageAssets(convData, exportEntries, basePath, workspaceId, options = {}) {
         const imageParts = getImageAssetParts(convData);
         if (!imageParts.length) return;
         const convId = sanitizeNamePart(convData.conversation_id || 'conversation');
@@ -353,11 +381,27 @@
                 part.metadata.local_export.status = 'embedded_data_url';
                 part.metadata.local_export.source_url = fetched.sourceUrl;
                 part.metadata.local_export.bytes = dataUrl.length;
+                if (options.cloudObjectKey && options.cloudCfg) {
+                    part.metadata.local_export.cloud_image_object_key = buildCloudImageObjectKey(options.cloudObjectKey, assetPath);
+                    part.metadata.local_export.cloud_image_url = buildCloudPublicUrl(options.cloudCfg, part.metadata.local_export.cloud_image_object_key);
+                }
             } catch (err) {
                 part.metadata.local_export.status = 'fetch_failed';
                 part.metadata.local_export.error = err.message || String(err);
             }
         }
+    }
+
+    async function uploadCloudImageAssets(cfg, jsonObjectKey, exportEntries) {
+        const assets = exportEntries.filter(entry => entry.path?.endsWith('.data-url.txt') && String(entry.content || '').startsWith('data:image/'));
+        const uploaded = [];
+        for (const asset of assets) {
+            const objectKey = buildCloudImageObjectKey(jsonObjectKey, asset.path);
+            const result = await cloudUpload(cfg, objectKey, await dataUrlToPngBlob(asset.content), 'image/png');
+            if (result.ok) uploaded.push({ path: asset.path, objectKey, url: buildCloudPublicUrl(cfg, objectKey) });
+            else console.warn('[ChatGPT Exporter] 图片云端上传失败:', objectKey, result.message);
+        }
+        return uploaded;
     }
 
     function buildJsonExportBlob(exportEntries) {
@@ -781,6 +825,14 @@
         try {
             const exportEntries = [];
             const backupVersion = Number(batchNo || getNextBackupVersion(targetKey));
+            const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
+            const baseName = mode === 'team'
+                ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
+                : `chatgpt_personal_backup_${accountEmail}`;
+            const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', backupVersion);
+            const cloudAssetOptions = source === 'auto' && hasCompleteCloudConfig(cloudCfg)
+                ? { cloudCfg, cloudObjectKey: objectKey }
+                : {};
 
             btn.textContent = '📂 获取项目外对话…';
             const orphanIds = await collectIds(btn, workspaceId, null, cloudCfg);
@@ -789,7 +841,7 @@
                 const convData = await getConversation(orphanIds[i], workspaceId);
                 const jsonName = generateUniqueFilename(convData);
                 const mdName = generateMarkdownFilename(convData);
-                await hydrateConversationImageAssets(convData, exportEntries, '', workspaceId);
+                await hydrateConversationImageAssets(convData, exportEntries, '', workspaceId, cloudAssetOptions);
                 addExportFile(exportEntries, jsonName, JSON.stringify(convData, null, 2));
                 addExportFile(exportEntries, mdName, convertConversationToMarkdown(convData));
                 await sleep(jitter());
@@ -807,7 +859,7 @@
                     const convData = await getConversation(projectConvIds[i], workspaceId);
                     const jsonName = generateUniqueFilename(convData);
                     const mdName = generateMarkdownFilename(convData);
-                    await hydrateConversationImageAssets(convData, exportEntries, projectName, workspaceId);
+                    await hydrateConversationImageAssets(convData, exportEntries, projectName, workspaceId, cloudAssetOptions);
                     addExportFile(exportEntries, `${projectName}/${jsonName}`, JSON.stringify(convData, null, 2));
                     addExportFile(exportEntries, `${projectName}/${mdName}`, convertConversationToMarkdown(convData));
                     await sleep(jitter());
@@ -815,11 +867,6 @@
             }
 
             btn.textContent = '📄 生成 JSON…';
-            const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
-            const baseName = mode === 'team'
-                ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
-                : `chatgpt_personal_backup_${accountEmail}`;
-            const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', backupVersion);
             const filename = objectKey.split('/').pop();
             const blob = downloadLocal
                 ? downloadJsonExport(exportEntries, filename)
@@ -830,6 +877,7 @@
                 btn.textContent = '☁️ 上传到云存储…';
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
+                    const imageAssets = source === 'auto' ? await uploadCloudImageAssets(cloudCfg, objectKey, exportEntries) : [];
                     appendCloudBackupHistory({
                         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                         createdAt: new Date().toISOString(),
@@ -846,6 +894,7 @@
                         filename,
                         accountEmail,
                         batchNo: backupVersion,
+                        imageAssetCount: imageAssets.length,
                     });
                     markBackupVersionUsed(targetKey, backupVersion);
                     markCloudBackupDone(targetKey, source);
@@ -1061,6 +1110,7 @@
                     <div>Bucket：<code style="word-break:break-all;">${escapeHtml(row.bucket || '-')}</code></div>
                     <div>路径：<code style="word-break:break-all;">${escapeHtml(row.objectKey || '-')}</code></div>
                     <div>文件：<code style="word-break:break-all;">${escapeHtml(row.filename || '-')}</code></div>
+                    <div>图片：<code>${escapeHtml(row.imageAssetCount || 0)}</code> 张 PNG</div>
                 </div>
                 <div style="display:flex;gap:8px;margin-top:10px;">
                     <button data-copy-path="${index}" style="padding:7px 10px;border:1px solid #d1d5db;border-radius:7px;background:#f9fafb;cursor:pointer;font-size:12px;">复制路径</button>
