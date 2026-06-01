@@ -6,6 +6,9 @@ const {
     getAssistantTextFromResponse,
     listPromptFiles,
     validatePromptId,
+    getExportIdentity,
+    mergeConversations,
+    buildLocalizedLibraries,
 } = require('../server');
 
 const conversation = {
@@ -43,6 +46,46 @@ const messages = extractConversationMessages(conversation);
 assert.deepStrictEqual(messages.map(item => item.role), ['user', 'assistant']);
 assert.strictEqual(messages[0].content, '你好');
 
+const imageConversation = {
+    title: '生图会话',
+    conversation_id: 'conv-image',
+    mapping: {
+        root: { id: 'root', message: null, parent: null, children: ['tool-image'] },
+        'tool-image': {
+            id: 'tool-image',
+            parent: 'root',
+            children: [],
+            message: {
+                id: 'tool-image',
+                author: { role: 'tool', name: 't2uay3k.sj1i4kz' },
+                content: {
+                    content_type: 'multimodal_text',
+                    parts: [{
+                        content_type: 'image_asset_pointer',
+                        asset_pointer: 'sediment://file_abc',
+                        size_bytes: 123456,
+                        width: 1672,
+                        height: 941,
+                        metadata: {
+                            asset_pointer_link: null,
+                            generation: { gen_id: 'gen-1', orientation: 'landscape' },
+                        },
+                    }],
+                },
+                metadata: {},
+                create_time: 3,
+            },
+        },
+    },
+};
+
+const imageMessages = extractConversationMessages(imageConversation);
+assert.strictEqual(imageMessages.length, 1);
+assert.strictEqual(imageMessages[0].role, 'assistant');
+assert.strictEqual(imageMessages[0].media.length, 1);
+assert.strictEqual(imageMessages[0].media[0].assetPointer, 'sediment://file_abc');
+assert.strictEqual(imageMessages[0].media[0].width, 1672);
+
 const updated = appendTurnToConversation(conversation, '继续', '可以继续。');
 const updatedMessages = extractConversationMessages(updated);
 assert.strictEqual(updatedMessages.length, 4);
@@ -69,5 +112,78 @@ assert(prompts.some(item => item.id === 'summary'), '必须提供一键总结提
 assert(prompts.some(item => item.id === 'wechat_article'), '必须提供公众号文章编写提示词');
 assert.strictEqual(validatePromptId('summary'), 'summary');
 assert.throws(() => validatePromptId('../bad'), /非法提示词 ID/);
+
+const baseConversation = {
+    title: '云端会话',
+    conversation_id: 'conv-merge',
+    update_time: 100,
+    current_node: 'assistant-cloud',
+    mapping: {
+        root: { id: 'root', message: null, parent: null, children: ['user-cloud'] },
+        'user-cloud': {
+            id: 'user-cloud',
+            parent: 'root',
+            children: ['assistant-cloud'],
+            message: {
+                id: 'user-cloud',
+                author: { role: 'user' },
+                content: { content_type: 'text', parts: ['云端问题'] },
+                create_time: 10,
+            },
+        },
+        'assistant-cloud': {
+            id: 'assistant-cloud',
+            parent: 'user-cloud',
+            children: [],
+            message: {
+                id: 'assistant-cloud',
+                author: { role: 'assistant' },
+                content: { content_type: 'text', parts: ['云端回答'] },
+                create_time: 11,
+            },
+        },
+    },
+};
+
+const localConversation = appendTurnToConversation(baseConversation, '本地追问', '本地回答');
+localConversation.update_time = 90;
+const newerCloudConversation = JSON.parse(JSON.stringify(baseConversation));
+newerCloudConversation.title = '云端较新标题';
+newerCloudConversation.update_time = 120;
+
+const mergedConversation = mergeConversations(localConversation, newerCloudConversation);
+const mergedMessages = extractConversationMessages(mergedConversation);
+assert.strictEqual(mergedConversation.title, '云端较新标题');
+assert(mergedMessages.some(item => item.content === '本地追问'), '合并云端较新会话时必须保留本地追加聊天');
+assert(mergedMessages.some(item => item.content === '本地回答'), '合并云端较新会话时必须保留本地助手回复');
+assert.strictEqual(mergedMessages.length, 4, '合并后本地追加链路必须可遍历');
+
+const identity = getExportIdentity({
+    name: '05-31-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-1.json',
+    id: '2026/05-31-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-1.json',
+});
+assert.strictEqual(identity.platform, 'chatgpt');
+assert.strictEqual(identity.account, 'more.handbag.4d@icloud.com');
+
+const libraries = buildLocalizedLibraries([
+    {
+        id: '2026/05-31-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-1.json',
+        name: '05-31-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-1.json',
+        data: {
+            files: [{ path: '云端会话.json', content: JSON.stringify(baseConversation) }],
+        },
+    },
+    {
+        id: '2026/06-01-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-2.json',
+        name: '06-01-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-2.json',
+        data: {
+            files: [{ path: '云端会话.json', content: JSON.stringify(newerCloudConversation) }],
+        },
+    },
+], () => null);
+assert.strictEqual(libraries.length, 1);
+assert.strictEqual(libraries[0].id, 'chatgpt/more.handbag.4d@icloud.com');
+assert.strictEqual(libraries[0].conversations.length, 1);
+assert.strictEqual(libraries[0].conversations[0].conversation.title, '云端较新标题');
 
 console.log('server tests passed');

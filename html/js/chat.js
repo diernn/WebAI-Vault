@@ -27,7 +27,7 @@ function renderMessage(message, index) {
   const navText = message.role === 'user' ? summarizeForNav(message.content) : '';
   return `
     <article class="message-row ${message.role}" id="message-${index}" data-nav-text="${escapeAttribute(navText)}">
-      <div class="bubble markdown-body">${renderMarkdown(message.content)}</div>
+      <div class="bubble markdown-body">${renderMarkdown(message.content, { contentReferences: message.contentReferences || [] })}</div>
     </article>
   `;
 }

@@ -57,13 +57,13 @@ async function loadExports() {
     await loadConversations(state.currentExport);
   } else {
     titleEl.textContent = '没有找到导出记录';
-    setMeta('请先将 JSON 导出文件放入 data/backup/ai/chatgpt-export。');
+    setMeta('请先将云端 JSON 备份下载到 data/backup/ai/chatgpt-export。');
   }
 }
 
 async function loadConversations(fileId) {
   const exportFile = state.exports.find(item => item.id === fileId);
-  setMeta(exportFile ? `正在读取 ${exportFile.name}` : '正在读取导出记录...');
+  setMeta(exportFile ? `正在读取 ${exportFile.name}` : '正在读取本地帐号库...');
   state.currentExport = fileId;
   state.currentConversationPath = '';
   state.currentConversation = null;

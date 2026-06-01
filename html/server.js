@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const HTML_DIR = __dirname;
 const EXPORT_DIR = path.join(ROOT_DIR, 'data', 'backup', 'ai', 'chatgpt-export');
+const LOCALIZED_DIR = path.join(ROOT_DIR, 'data', 'localized');
 const PROMPT_DIR = path.join(HTML_DIR, 'promts');
 const PORT = Number(process.env.PORT || 8787);
 
@@ -85,39 +86,213 @@ function listJsonFiles(dir) {
     });
 }
 
-function parseExportFile(fileId) {
-    const filePath = safeResolve(EXPORT_DIR, fileId);
+function readExportFileRecord(file) {
+    const filePath = safeResolve(EXPORT_DIR, file.id);
     const raw = fs.readFileSync(filePath, 'utf8');
-    const data = JSON.parse(raw);
-    const files = Array.isArray(data.files) ? data.files : [];
-    const conversations = files
+    return {
+        ...file,
+        data: JSON.parse(raw),
+    };
+}
+
+function getExportIdentity(file) {
+    const name = path.basename(file.name || file.id || '');
+    const match = name.match(/chatgpt_(personal|team)_backup_(.+?)(?:_(ws-[a-f0-9-]+|workspace))?-\d+\.json$/i);
+    if (!match) {
+        return {
+            platform: 'chatgpt',
+            account: 'unknown-account',
+            workspaceId: '',
+        };
+    }
+    return {
+        platform: 'chatgpt',
+        account: match[2].replace(/_at_/g, '@'),
+        workspaceId: match[3] || '',
+    };
+}
+
+function getConversationTime(conversation) {
+    return Number(conversation?.update_time || conversation?.create_time || 0);
+}
+
+function cloneJson(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
+function isLocalReaderNode(node) {
+    return node?.message?.metadata?.source === 'local_html_reader';
+}
+
+function collectLocalReaderNodeIds(mapping) {
+    const keep = new Set();
+    Object.entries(mapping || {}).forEach(([nodeId, node]) => {
+        if (!isLocalReaderNode(node)) return;
+        let currentId = nodeId;
+        while (currentId && !keep.has(currentId)) {
+            keep.add(currentId);
+            currentId = mapping[currentId]?.parent;
+        }
+    });
+    return keep;
+}
+
+function mergeLocalReaderNodes(target, source) {
+    const merged = cloneJson(target);
+    merged.mapping = merged.mapping || {};
+    const sourceMapping = source?.mapping || {};
+    const keepNodeIds = collectLocalReaderNodeIds(sourceMapping);
+    keepNodeIds.forEach(nodeId => {
+        const node = sourceMapping[nodeId];
+        if (!node || merged.mapping[nodeId]) return;
+        const parentId = node.parent;
+        merged.mapping[nodeId] = cloneJson(node);
+        if (parentId && merged.mapping[parentId]) {
+            merged.mapping[parentId].children = merged.mapping[parentId].children || [];
+            if (!merged.mapping[parentId].children.includes(nodeId)) {
+                merged.mapping[parentId].children.push(nodeId);
+            }
+        }
+    });
+    if (source.current_node && merged.mapping[source.current_node] && isLocalReaderNode(sourceMapping[source.current_node])) {
+        merged.current_node = source.current_node;
+    }
+    merged.update_time = Math.max(getConversationTime(merged), getConversationTime(source));
+    return merged;
+}
+
+function mergeConversations(existing, incoming) {
+    if (!existing) return cloneJson(incoming);
+    if (!incoming) return cloneJson(existing);
+    const base = getConversationTime(incoming) >= getConversationTime(existing) ? incoming : existing;
+    const localSource = base === incoming ? existing : incoming;
+    return mergeLocalReaderNodes(base, localSource);
+}
+
+function extractExportConversations(record) {
+    const identity = getExportIdentity(record);
+    const files = Array.isArray(record.data?.files) ? record.data.files : [];
+    return files
         .filter(file => file.path?.endsWith('.json') && file.content)
         .map(file => {
             try {
                 const conversation = JSON.parse(file.content);
-                const messages = extractConversationMessages(conversation);
                 return {
-                    id: conversation.conversation_id || file.path,
-                    path: file.path,
-                    title: conversation.title || file.path.replace(/\.json$/i, ''),
-                    updateTime: conversation.update_time || conversation.create_time || null,
-                    messageCount: messages.length,
-                    preview: messages.find(item => item.role === 'user')?.content?.slice(0, 160) || '',
+                    identity,
+                    sourceFile: record.id,
+                    sourcePath: file.path,
+                    conversationId: conversation.conversation_id || file.path,
+                    conversation,
                 };
             } catch (_) {
                 return null;
             }
         })
-        .filter(Boolean)
+        .filter(Boolean);
+}
+
+function getLocalizedLibraryPath(libraryId) {
+    return safeResolve(LOCALIZED_DIR, `${libraryId}.json`);
+}
+
+function writeLocalizedLibrary(library) {
+    const filePath = getLocalizedLibraryPath(library.id);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(library, null, 2), 'utf8');
+}
+
+function readLocalizedLibrary(libraryId) {
+    const filePath = getLocalizedLibraryPath(libraryId);
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
+
+function buildLocalizedLibraries(records, savedLibraryReader = readLocalizedLibrary) {
+    const libraryMap = new Map();
+    records.forEach(record => {
+        extractExportConversations(record).forEach(item => {
+            const libraryId = `${item.identity.platform}/${item.identity.account}`;
+            if (!libraryMap.has(libraryId)) {
+                libraryMap.set(libraryId, {
+                    id: libraryId,
+                    platform: item.identity.platform,
+                    account: item.identity.account,
+                    conversations: [],
+                    updatedAt: new Date().toISOString(),
+                });
+            }
+            const library = libraryMap.get(libraryId);
+            const existing = library.conversations.find(conv => conv.id === item.conversationId);
+            if (existing) {
+                existing.conversation = mergeConversations(existing.conversation, item.conversation);
+                existing.sourceFiles = Array.from(new Set([...(existing.sourceFiles || []), item.sourceFile]));
+            } else {
+                library.conversations.push({
+                    id: item.conversationId,
+                    path: item.conversationId,
+                    sourceFiles: [item.sourceFile],
+                    conversation: cloneJson(item.conversation),
+                });
+            }
+        });
+    });
+    return Array.from(libraryMap.values()).map(library => {
+        const saved = savedLibraryReader(library.id);
+        if (saved?.conversations) {
+            saved.conversations.forEach(savedItem => {
+                const currentItem = library.conversations.find(item => item.id === savedItem.id);
+                if (currentItem) {
+                    currentItem.conversation = mergeConversations(savedItem.conversation, currentItem.conversation);
+                } else {
+                    library.conversations.push(savedItem);
+                }
+            });
+        }
+        library.conversations.sort((a, b) => getConversationTime(b.conversation) - getConversationTime(a.conversation));
+        return library;
+    });
+}
+
+function refreshLocalizedLibraries() {
+    const records = listJsonFiles(EXPORT_DIR).map(readExportFileRecord);
+    const libraries = buildLocalizedLibraries(records);
+    libraries.forEach(writeLocalizedLibrary);
+    return libraries.map(library => ({
+        id: library.id,
+        name: `${library.platform} / ${library.account}`,
+        platform: library.platform,
+        account: library.account,
+        size: library.conversations.length,
+        updatedAt: library.updatedAt,
+    }));
+}
+
+function parseExportFile(fileId) {
+    refreshLocalizedLibraries();
+    const library = readLocalizedLibrary(fileId);
+    if (!library) throw new Error('本地帐号库不存在');
+    const conversations = (library.conversations || [])
+        .map(item => {
+            const conversation = item.conversation;
+            const messages = extractConversationMessages(conversation);
+            return {
+                id: item.id,
+                path: item.id,
+                title: conversation.title || item.id,
+                updateTime: conversation.update_time || conversation.create_time || null,
+                messageCount: messages.length,
+                preview: stripChatGptReferenceMarks(messages.find(message => message.role === 'user')?.content || '').slice(0, 160),
+            };
+        })
         .sort((a, b) => Number(b.updateTime || 0) - Number(a.updateTime || 0));
-    return { data, conversations, filePath };
+    return { data: library, conversations, filePath: getLocalizedLibraryPath(fileId) };
 }
 
 function loadConversation(fileId, conversationPath) {
     const parsed = parseExportFile(fileId);
-    const item = parsed.data.files.find(file => file.path === conversationPath);
+    const item = parsed.data.conversations.find(file => file.id === conversationPath);
     if (!item) throw new Error('会话不存在');
-    const conversation = JSON.parse(item.content);
+    const conversation = item.conversation;
     return {
         exportFile: fileId,
         path: conversationPath,
@@ -137,6 +312,40 @@ function extractTextFromContent(content) {
     if (content.content_type === 'user_editable_context') return '';
     if (typeof content.content === 'string') return content.content;
     return '';
+}
+
+function extractContentReferences(message) {
+    const references = message?.metadata?.content_references;
+    if (!Array.isArray(references)) return [];
+    return references
+        .filter(ref => ref?.matched_text)
+        .map(ref => {
+            const items = Array.isArray(ref.items) ? ref.items.map(item => ({
+                title: item.title || item.attribution || item.url || '',
+                url: item.url || '',
+                attribution: item.attribution || '',
+                pubDate: item.pub_date || '',
+                snippet: item.snippet || '',
+            })) : [];
+            const safeUrlItems = Array.isArray(ref.safe_urls)
+                ? ref.safe_urls
+                    .filter(url => !items.some(item => item.url === url))
+                    .map(url => ({ title: ref.alt || url, url, attribution: '', pubDate: '', snippet: '' }))
+                : [];
+            return {
+                matchedText: ref.matched_text,
+                alt: ref.alt || ref.prompt_text || '',
+                type: ref.type || '',
+                items: items.concat(safeUrlItems),
+            };
+        });
+}
+
+function stripChatGptReferenceMarks(text) {
+    return String(text || '')
+        .replace(/citeturn\d+(?:search|view)\d+(?:turn\d+(?:search|view)\d+)*/g, '')
+        .replace(/entity\[[^\]]+\]/g, '')
+        .trim();
 }
 
 function extractConversationMessages(conversation) {
@@ -163,6 +372,7 @@ function extractConversationMessages(conversation) {
                     role,
                     content,
                     createTime: message.create_time || null,
+                    contentReferences: extractContentReferences(message),
                 });
             }
         }
@@ -221,10 +431,10 @@ function appendTurnToConversation(conversation, userText, assistantText) {
 
 function saveConversation(fileId, conversationPath, conversation) {
     const parsed = parseExportFile(fileId);
-    const item = parsed.data.files.find(file => file.path === conversationPath);
+    const item = parsed.data.conversations.find(file => file.id === conversationPath);
     if (!item) throw new Error('会话不存在');
-    item.content = JSON.stringify(conversation, null, 2);
-    parsed.data.exported_at = new Date().toISOString();
+    item.conversation = conversation;
+    parsed.data.updatedAt = new Date().toISOString();
     fs.writeFileSync(parsed.filePath, JSON.stringify(parsed.data, null, 2), 'utf8');
 }
 
@@ -372,7 +582,7 @@ async function proxySseChat(res, body) {
 async function routeApi(req, res, pathname) {
     try {
         if (req.method === 'GET' && pathname === '/api/exports') {
-            return sendJson(res, 200, { files: listJsonFiles(EXPORT_DIR) });
+            return sendJson(res, 200, { files: refreshLocalizedLibraries() });
         }
         if (req.method === 'GET' && pathname === '/api/conversations') {
             const url = new URL(req.url, 'http://localhost');
@@ -469,5 +679,8 @@ module.exports = {
     getAssistantTextFromResponse,
     listPromptFiles,
     validatePromptId,
+    getExportIdentity,
+    mergeConversations,
+    buildLocalizedLibraries,
     createServer,
 };
