@@ -147,7 +147,15 @@ composerForm.addEventListener('submit', async (event) => {
 });
 
 initSettingsDialog();
-loadPromptActions().catch(error => {
+function refreshPromptActions() {
+  return loadPromptActions().catch(error => {
+    promptActions.innerHTML = `<span class="prompt-error">${escapeHtml(error.message)}</span>`;
+  });
+}
+
+window.addEventListener('PROMPTS_UPDATED', refreshPromptActions);
+
+refreshPromptActions().catch(error => {
   promptActions.innerHTML = `<span class="prompt-error">${escapeHtml(error.message)}</span>`;
 });
 loadExports().catch(error => {

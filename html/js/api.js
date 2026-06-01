@@ -21,6 +21,10 @@ export const api = {
   }),
   listPrompts: () => requestJson('/api/prompts'),
   loadPrompt: (id) => requestJson(`/api/prompt?id=${encodeURIComponent(id)}`),
+  savePrompt: (payload) => requestJson('/api/save-prompt', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
   testAi: (payload) => requestJson('/api/test-ai', {
     method: 'POST',
     body: JSON.stringify(payload),

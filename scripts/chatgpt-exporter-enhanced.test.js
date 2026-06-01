@@ -55,13 +55,49 @@ assert(
 );
 
 assert(
-    source.includes('completedSlots') && source.includes('for (let slot = 1; slot <= dueSlot; slot++)'),
-    '自动备份必须能发现缺失时间窗口并立即补备份'
+    source.includes('completedSlots') &&
+    source.includes('if (!state.completedSlots.includes(dueSlot))') &&
+    source.includes('lastAutoBackupHour') &&
+    source.includes('getLocalHourKey') &&
+    !source.includes('for (let slot = 1; slot <= dueSlot; slot++)'),
+    '自动备份只能执行当前时间窗口，且同一空间同一小时最多自动备份一次'
 );
 
 assert(
     source.includes('getCurrentAccountEmail') && source.includes('accountEmail'),
     '保存文件名必须带上当前账号邮箱'
+);
+
+assert(
+    source.includes('CLOUD_BACKUP_HISTORY_KEY') &&
+    source.includes('loadCloudBackupHistory') &&
+    source.includes('appendCloudBackupHistory'),
+    '必须持久化云端备份历史记录'
+);
+
+assert(
+    source.includes('manual_local_plus_cloud') &&
+    source.includes('auto_cloud_only') &&
+    source.includes('downloadLocal: false'),
+    '云端备份历史必须区分手动本地备份同步云端和自动云端备份，自动备份不能下载本地'
+);
+
+assert(
+    !source.includes("} else {\n                if (source === 'manual') markManualBackupDone(targetKey);"),
+    '云配置不完整或未成功上传时，手动本地备份不能阻止当天自动云端备份补跑'
+);
+
+assert(
+    source.includes('renderCloudBackupHistoryTab') &&
+    source.includes('cloud-history-tab') &&
+    source.includes('cloud-history-list'),
+    '主导出弹窗必须以新 tab 形式列表展示云端备份历史'
+);
+
+assert(
+    source.includes('cloudBackupHistory') &&
+    source.includes('slice(0, CLOUD_BACKUP_HISTORY_LIMIT)'),
+    '云端备份历史必须限制保存数量，避免无限增长'
 );
 
 console.log('chatgpt-exporter-enhanced tests passed');

@@ -58,29 +58,49 @@
         <h2>AI 配置</h2>
         <button id="closeSettings" class="icon-button" type="button" aria-label="关闭">×</button>
       </div>
-      <label>
-        <span>接口模式</span>
-        <select id="responseMode">
-          <option value="sse">SSE 流式</option>
-          <option value="json">JSON 一次性</option>
-        </select>
-      </label>
-      <label>
-        <span>Base URL</span>
-        <input id="baseUrl" placeholder="https://api.openai.com/v1">
-      </label>
-      <label>
-        <span>API Key</span>
-        <input id="apiKey" type="password" placeholder="sk-...">
-      </label>
-      <label>
-        <span>Model</span>
-        <input id="model" placeholder="gpt-4o-mini">
-      </label>
-      <div class="settings-actions">
-        <button id="testSettings" class="ghost-button" value="default">测试配置</button>
-        <span id="settingsStatus" class="settings-status"></span>
-        <button id="saveSettings" class="primary-button" value="default">保存</button>
+      <div class="settings-tabs" role="tablist">
+        <button class="settings-tab active" type="button" data-tab="model">模型配置</button>
+        <button class="settings-tab" type="button" data-tab="prompts">提示词</button>
+      </div>
+      <div class="settings-tab-panel active" data-panel="model">
+        <label>
+          <span>接口模式</span>
+          <select id="responseMode">
+            <option value="sse">SSE 流式</option>
+            <option value="json">JSON 一次性</option>
+          </select>
+        </label>
+        <label>
+          <span>Base URL</span>
+          <input id="baseUrl" placeholder="https://api.openai.com/v1">
+        </label>
+        <label>
+          <span>API Key</span>
+          <input id="apiKey" type="password" placeholder="sk-...">
+        </label>
+        <label>
+          <span>Model</span>
+          <input id="model" placeholder="gpt-4o-mini">
+        </label>
+        <div class="settings-actions">
+          <button id="testSettings" class="ghost-button" value="default">测试配置</button>
+          <span id="settingsStatus" class="settings-status"></span>
+          <button id="saveSettings" class="primary-button" value="default">保存</button>
+        </div>
+      </div>
+      <div class="settings-tab-panel" data-panel="prompts">
+        <label>
+          <span>选择提示词</span>
+          <select id="promptSelect"></select>
+        </label>
+        <label>
+          <span>提示词内容</span>
+          <textarea id="promptEditor" class="prompt-editor" rows="14"></textarea>
+        </label>
+        <div class="settings-actions">
+          <span id="promptStatus" class="settings-status"></span>
+          <button id="savePrompt" class="primary-button" value="default">保存提示词</button>
+        </div>
       </div>
     </form>
   </div>

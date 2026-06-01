@@ -36,6 +36,8 @@
     const BASE_DELAY = 600;
     const JITTER = 400;
     const PAGE_LIMIT = 100;
+    const CLOUD_BACKUP_HISTORY_KEY = 'cloudBackupHistory';
+    const CLOUD_BACKUP_HISTORY_LIMIT = 100;
     let accessToken = null;
     let capturedWorkspaceIds = new Set();
 
@@ -391,6 +393,66 @@
         return !!(cfg.enabled && cfg.accessKeyId && cfg.accessKeySecret && cfg.bucket);
     }
 
+    function loadCloudBackupHistory() {
+        try {
+            const rows = JSON.parse(GM_getValue(CLOUD_BACKUP_HISTORY_KEY, '[]')) || [];
+            return Array.isArray(rows) ? rows : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveCloudBackupHistory(rows) {
+        GM_setValue(CLOUD_BACKUP_HISTORY_KEY, JSON.stringify(rows.slice(0, CLOUD_BACKUP_HISTORY_LIMIT)));
+    }
+
+    function appendCloudBackupHistory(entry) {
+        const rows = loadCloudBackupHistory();
+        saveCloudBackupHistory([entry].concat(rows).slice(0, CLOUD_BACKUP_HISTORY_LIMIT));
+    }
+
+    function clearCloudBackupHistory() {
+        GM_setValue(CLOUD_BACKUP_HISTORY_KEY, '[]');
+    }
+
+    function buildCloudPublicUrl(cfg, objectKey) {
+        const endpoint = cfg.endpoint
+            ? cfg.endpoint.replace(/\/$/, '')
+            : cfg.provider === 'oss'
+                ? `https://${cfg.bucket}.oss-${cfg.region}.aliyuncs.com`
+                : `https://${cfg.bucket}.cos.${cfg.region}.myqcloud.com`;
+        return `${endpoint}/${objectKey.replace(/^\//, '')}`;
+    }
+
+    function getCloudBackupKind(source, downloadLocal) {
+        if (source === 'auto') return 'auto_cloud_only';
+        if (downloadLocal) return 'manual_local_plus_cloud';
+        return 'manual_cloud_only';
+    }
+
+    function getCloudBackupKindLabel(kind) {
+        if (kind === 'auto_cloud_only') return '自动云端备份';
+        if (kind === 'manual_local_plus_cloud') return '手动本地备份 + 云同步';
+        return '手动云端备份';
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatHistoryTime(value) {
+        try {
+            return new Date(value).toLocaleString();
+        } catch (_) {
+            return value || '-';
+        }
+    }
+
     // ============================================================
     // --- Web Crypto 签名工具（浏览器原生，精确可靠）---
     // ============================================================
@@ -624,13 +686,28 @@
                 const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', batchNo);
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
+                    appendCloudBackupHistory({
+                        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                        createdAt: new Date().toISOString(),
+                        kind: getCloudBackupKind(source, downloadLocal),
+                        source,
+                        mode,
+                        workspaceId: workspaceId || '',
+                        provider: cloudCfg.provider,
+                        bucket: cloudCfg.bucket,
+                        region: cloudCfg.region,
+                        objectKey,
+                        url: buildCloudPublicUrl(cloudCfg, objectKey),
+                        filename,
+                        accountEmail,
+                        batchNo,
+                    });
                     if (source === 'manual') markManualBackupDone(targetKey);
                     if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
                 } else {
                     if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
                 }
             } else {
-                if (source === 'manual') markManualBackupDone(targetKey);
                 if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
             }
 
@@ -807,6 +884,61 @@
         input: 'width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:7px;font-size:14px;box-sizing:border-box;',
         btn: (bg) => `padding:9px 18px;border:none;border-radius:8px;background:${bg};color:#fff;cursor:pointer;font-size:14px;font-weight:600;`,
     };
+
+    function renderTabButton(id, label, active) {
+        return `<button id="${id}" style="flex:1;padding:10px 12px;border:1px solid ${active ? '#10a37f' : '#d1d5db'};border-radius:8px;background:${active ? '#ecfdf5' : '#fff'};color:${active ? '#047857' : '#374151'};font-size:14px;font-weight:700;cursor:pointer;">${label}</button>`;
+    }
+
+    function renderCloudBackupHistoryTab() {
+        const rows = loadCloudBackupHistory();
+        const items = rows.map((row, index) => {
+            const target = row.mode === 'team' ? `团队空间 ${escapeHtml(row.workspaceId || '-')}` : '个人空间';
+            const provider = row.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS';
+            return `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px;background:#fff;">
+                <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:8px;">
+                    <div>
+                        <div style="font-weight:700;color:#111827;font-size:14px;">${escapeHtml(getCloudBackupKindLabel(row.kind))}</div>
+                        <div style="color:#6b7280;font-size:12px;margin-top:3px;">${escapeHtml(formatHistoryTime(row.createdAt))} · ${escapeHtml(target)} · 第 ${escapeHtml(row.batchNo || 1)} 批</div>
+                    </div>
+                    <span style="white-space:nowrap;background:#eef2ff;color:#4338ca;border-radius:99px;padding:3px 8px;font-size:12px;font-weight:700;">${provider}</span>
+                </div>
+                <div style="font-size:12px;color:#374151;line-height:1.6;">
+                    <div>Bucket：<code style="word-break:break-all;">${escapeHtml(row.bucket || '-')}</code></div>
+                    <div>路径：<code style="word-break:break-all;">${escapeHtml(row.objectKey || '-')}</code></div>
+                    <div>文件：<code style="word-break:break-all;">${escapeHtml(row.filename || '-')}</code></div>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:10px;">
+                    <button data-copy-path="${index}" style="padding:7px 10px;border:1px solid #d1d5db;border-radius:7px;background:#f9fafb;cursor:pointer;font-size:12px;">复制路径</button>
+                    <button data-copy-url="${index}" style="padding:7px 10px;border:1px solid #d1d5db;border-radius:7px;background:#f9fafb;cursor:pointer;font-size:12px;">复制链接</button>
+                </div>
+            </div>`;
+        }).join('');
+        const empty = `<div style="border:1px dashed #d1d5db;border-radius:8px;padding:18px;text-align:center;color:#6b7280;background:#f9fafb;font-size:13px;">暂无云端备份历史。成功上传后会自动记录在这里。</div>`;
+        return `<h2 style="margin-top:0;margin-bottom:16px;font-size:18px;">云端备份历史</h2>
+            <div style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;padding:10px 12px;font-size:12px;color:#0369a1;margin-bottom:12px;">
+                自动备份只上传云端，不下载本地；手动本地备份完成后会立即同步一份云端备份。
+            </div>
+            <div id="cloud-history-list" style="display:flex;flex-direction:column;gap:10px;max-height:430px;overflow:auto;">${items || empty}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;gap:10px;">
+                <button id="cloud-history-clear" style="padding:9px 12px;border:1px solid #fecaca;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-size:13px;">清空历史</button>
+                <button id="cancel-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">关闭</button>
+            </div>`;
+    }
+
+    async function copyText(text) {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        const input = document.createElement('textarea');
+        input.value = text;
+        input.style.position = 'fixed';
+        input.style.left = '-9999px';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+    }
 
     // --- 云存储配置弹窗 ---
     function showCloudConfigDialog() {
@@ -1001,8 +1133,8 @@
         dialog.id = 'export-dialog';
         Object.assign(dialog.style, {
             background: '#fff', padding: '24px', borderRadius: '12px',
-            boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '450px',
-            color: '#333', boxSizing: 'border-box',
+            boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '560px',
+            color: '#333', boxSizing: 'border-box', maxHeight: '90vh', overflowY: 'auto',
         });
 
         const closeDialog = () => document.body.removeChild(overlay);
@@ -1013,10 +1145,15 @@
                 ? `<span style="background:#d1fae5;color:#065f46;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;font-weight:600;">☁️ 云同步已启用</span>`
                 : `<span style="background:#f3f4f6;color:#6b7280;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;">仅本地</span>`;
 
-            let html = '';
+            const tabs = `<div style="display:flex;gap:8px;margin-bottom:18px;">
+                ${renderTabButton('export-tab', '导出', step !== 'history')}
+                ${renderTabButton('cloud-history-tab', '云端备份历史', step === 'history')}
+            </div>`;
+
+            let html = tabs;
             if (step === 'team') {
                 const detectedIds = detectAllWorkspaceIds();
-                html = `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">导出团队空间${cloudBadge}</h2>`;
+                html += `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">导出团队空间${cloudBadge}</h2>`;
                 if (detectedIds.length > 1) {
                     html += `<div style="background:#eef2ff;border:1px solid #818cf8;border-radius:8px;padding:12px;margin-bottom:20px;">
                         <p style="margin:0 0 12px;font-weight:bold;color:#4338ca;">🔎 检测到多个 Workspace，请选择:</p><div id="workspace-id-list">`;
@@ -1040,8 +1177,10 @@
                 html += `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;">
                     <button id="back-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">返回</button>
                     <button id="start-team-export-btn" style="${S.btn('#10a37f')}">开始导出 (JSON)</button></div>`;
+            } else if (step === 'history') {
+                html += renderCloudBackupHistoryTab();
             } else {
-                html = `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">选择要导出的空间${cloudBadge}</h2>
+                html += `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">选择要导出的空间${cloudBadge}</h2>
                     <div style="display:flex;flex-direction:column;gap:12px;">
                         <button id="select-personal-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
                             <strong style="font-size:16px;">个人空间</strong>
@@ -1057,11 +1196,36 @@
             }
             dialog.innerHTML = html;
 
+            dialog.querySelector('#export-tab').onclick = () => renderStep('initial');
+            dialog.querySelector('#cloud-history-tab').onclick = () => renderStep('history');
+
             if (step === 'initial') {
                 dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null, { source: 'manual' }); };
                 dialog.querySelector('#select-team-btn').onclick = () => renderStep('team');
                 dialog.querySelector('#cancel-btn').onclick = closeDialog;
                 dialog.querySelector('#cloud-config-btn').onclick = () => { closeDialog(); showCloudConfigDialog(); };
+            } else if (step === 'history') {
+                const rows = loadCloudBackupHistory();
+                dialog.querySelector('#cancel-btn').onclick = closeDialog;
+                dialog.querySelector('#cloud-history-clear').onclick = () => {
+                    if (!confirm('确认清空云端备份历史记录？此操作不会删除云端文件。')) return;
+                    clearCloudBackupHistory();
+                    renderStep('history');
+                };
+                dialog.querySelectorAll('[data-copy-path]').forEach(btn => {
+                    btn.onclick = async () => {
+                        const row = rows[Number(btn.getAttribute('data-copy-path'))];
+                        await copyText(row?.objectKey || '');
+                        btn.textContent = '已复制';
+                    };
+                });
+                dialog.querySelectorAll('[data-copy-url]').forEach(btn => {
+                    btn.onclick = async () => {
+                        const row = rows[Number(btn.getAttribute('data-copy-url'))];
+                        await copyText(row?.url || '');
+                        btn.textContent = '已复制';
+                    };
+                });
             } else {
                 dialog.querySelector('#back-btn').onclick = () => renderStep('initial');
                 dialog.querySelector('#start-team-export-btn').onclick = () => {

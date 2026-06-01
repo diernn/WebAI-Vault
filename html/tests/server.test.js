@@ -5,6 +5,7 @@ const {
     buildChatCompletionsUrl,
     getAssistantTextFromResponse,
     listPromptFiles,
+    validatePromptId,
 } = require('../server');
 
 const conversation = {
@@ -66,5 +67,7 @@ assert.strictEqual(
 const prompts = listPromptFiles();
 assert(prompts.some(item => item.id === 'summary'), '必须提供一键总结提示词');
 assert(prompts.some(item => item.id === 'wechat_article'), '必须提供公众号文章编写提示词');
+assert.strictEqual(validatePromptId('summary'), 'summary');
+assert.throws(() => validatePromptId('../bad'), /非法提示词 ID/);
 
 console.log('server tests passed');

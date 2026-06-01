@@ -260,11 +260,26 @@ function listPromptFiles() {
         });
 }
 
+function validatePromptId(id) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(String(id || ''))) {
+        throw new Error('非法提示词 ID');
+    }
+    return id;
+}
+
 function readPrompt(id) {
-    const filename = `${id}.md`;
+    const filename = `${validatePromptId(id)}.md`;
     const filePath = safeResolve(PROMPT_DIR, filename);
     if (!fs.existsSync(filePath)) throw new Error('提示词不存在');
     return fs.readFileSync(filePath, 'utf8');
+}
+
+function savePrompt(id, content) {
+    if (!fs.existsSync(PROMPT_DIR)) fs.mkdirSync(PROMPT_DIR, { recursive: true });
+    const filename = `${validatePromptId(id)}.md`;
+    const filePath = safeResolve(PROMPT_DIR, filename);
+    fs.writeFileSync(filePath, String(content || ''), 'utf8');
+    return { id, title: promptTitleFromId(id), path: `promts/${filename}` };
 }
 
 function buildProviderPayload(body, stream) {
@@ -375,6 +390,10 @@ async function routeApi(req, res, pathname) {
             const url = new URL(req.url, 'http://localhost');
             return sendJson(res, 200, { content: readPrompt(url.searchParams.get('id')) });
         }
+        if (req.method === 'POST' && pathname === '/api/save-prompt') {
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, { ok: true, prompt: savePrompt(body.id, body.content) });
+        }
         if (req.method === 'POST' && pathname === '/api/save-turn') {
             const body = await readJsonBody(req);
             const loaded = loadConversation(body.file, body.path);
@@ -449,5 +468,6 @@ module.exports = {
     buildChatCompletionsUrl,
     getAssistantTextFromResponse,
     listPromptFiles,
+    validatePromptId,
     createServer,
 };
