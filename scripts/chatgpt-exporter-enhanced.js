@@ -55,6 +55,7 @@
         pathPrefix: 'backup/ai/chatgpt-export',
         autoBackupEnabled: true,
         dailyLimit: 3,
+        backupScope: 'incremental', // 'incremental' | 'full'
     };
 
     const CLOUD_PROVIDERS = ['oss', 'cos'];
@@ -320,6 +321,26 @@
         return `${prefix}/${year}/${month}-${day}-${cleanName}-${batchNo}.${ext.replace(/^\./, '')}`;
     }
 
+    function getIncrementalCutoffMs(date = new Date()) {
+        return date.getTime() - 24 * 60 * 60 * 1000;
+    }
+
+    function getConversationUpdatedAt(item) {
+        const value = item?.update_time ?? item?.updated_at ?? item?.updateTime ?? item?.updatedAt;
+        if (typeof value === 'number') return value > 1000000000000 ? value : value * 1000;
+        if (typeof value === 'string') {
+            const parsed = Date.parse(value);
+            return Number.isFinite(parsed) ? parsed : 0;
+        }
+        return 0;
+    }
+
+    function shouldIncludeConversationItem(item, cfg, cutoffMs = getIncrementalCutoffMs()) {
+        if (cfg?.backupScope !== 'incremental') return true;
+        const updatedAt = getConversationUpdatedAt(item);
+        return updatedAt >= cutoffMs;
+    }
+
     function loadAutoBackupState() {
         try {
             return JSON.parse(GM_getValue('autoBackupState', '{}')) || {};
@@ -336,18 +357,20 @@
         return mode === 'team' ? `team:${workspaceId}` : 'personal';
     }
 
-    function getCurrentBackupSlot(dailyLimit, date = new Date()) {
+    function getAutoBackupIntervalMs(dailyLimit) {
         const limit = Math.max(1, Number(dailyLimit || 3));
-        const intervalHours = 24 / limit;
-        const hoursSinceStart = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
-        return Math.min(limit, Math.floor(hoursSinceStart / intervalHours) + 1);
+        return 24 * 60 * 60 * 1000 / limit;
     }
 
-    function getTodayBackupState(targetKey) {
+    function getBackupState(targetKey) {
         const { dateKey } = getLocalDateParts();
         const state = loadAutoBackupState();
-        const targets = state.dateKey === dateKey ? (state.targets || {}) : {};
-        const targetState = targets[targetKey] || {};
+        const targets = state.targets || {};
+        const previousTargetState = targets[targetKey] || {};
+        const targetState = state.dateKey === dateKey ? previousTargetState : {
+            lastCloudBackupAt: previousTargetState.lastCloudBackupAt || '',
+            lastAutoBackupAt: previousTargetState.lastAutoBackupAt || '',
+        };
         const completedSlots = Array.isArray(targetState.completedSlots)
             ? targetState.completedSlots.map(Number).filter(Boolean)
             : [];
@@ -356,17 +379,21 @@
             targets,
             targetKey,
             completedSlots,
-            autoCount: completedSlots.length || Number(targetState.autoCount || 0),
+            autoCount: Number(targetState.autoCount || 0),
             manualBackupDone: !!targetState.manualBackupDone,
+            lastCloudBackupAt: targetState.lastCloudBackupAt || '',
+            lastAutoBackupAt: targetState.lastAutoBackupAt || '',
         };
     }
 
-    function saveTodayTargetBackupState(todayState) {
+    function saveTargetBackupState(todayState) {
         const target = todayState.targets[todayState.targetKey] || {};
         todayState.targets[todayState.targetKey] = Object.assign({}, target, {
             autoCount: todayState.autoCount,
             completedSlots: todayState.completedSlots,
             manualBackupDone: todayState.manualBackupDone,
+            lastCloudBackupAt: todayState.lastCloudBackupAt || target.lastCloudBackupAt || '',
+            lastAutoBackupAt: todayState.lastAutoBackupAt || target.lastAutoBackupAt || '',
         });
         saveAutoBackupState({
             dateKey: todayState.dateKey,
@@ -374,19 +401,21 @@
         });
     }
 
-    function markManualBackupDone(targetKey) {
-        const state = getTodayBackupState(targetKey);
-        state.manualBackupDone = true;
-        saveTodayTargetBackupState(state);
+    function markCloudBackupDone(targetKey, source, date = new Date()) {
+        const state = getBackupState(targetKey);
+        const nowIso = date.toISOString();
+        state.lastCloudBackupAt = nowIso;
+        if (source === 'auto') state.lastAutoBackupAt = nowIso;
+        state.autoCount = Number(state.autoCount || 0) + (source === 'auto' ? 1 : 0);
+        state.manualBackupDone = source === 'manual' ? true : state.manualBackupDone;
+        saveTargetBackupState(state);
     }
 
-    function markAutoBackupDone(targetKey, slot) {
-        const state = getTodayBackupState(targetKey);
-        if (!state.completedSlots.includes(slot)) state.completedSlots.push(slot);
-        state.completedSlots.sort((a, b) => a - b);
-        state.autoCount = state.completedSlots.length;
-        saveTodayTargetBackupState(state);
-        return state.autoCount;
+    function isAutoBackupDue(state, intervalMs) {
+        if (!state.lastCloudBackupAt) return true;
+        const lastTime = Date.parse(state.lastCloudBackupAt);
+        if (!Number.isFinite(lastTime)) return true;
+        return Date.now() - lastTime >= intervalMs;
     }
 
     function hasCompleteCloudConfig(cfg) {
@@ -642,7 +671,7 @@
             const exportEntries = [];
 
             btn.textContent = '📂 获取项目外对话…';
-            const orphanIds = await collectIds(btn, workspaceId, null);
+            const orphanIds = await collectIds(btn, workspaceId, null, cloudCfg);
             for (let i = 0; i < orphanIds.length; i++) {
                 btn.textContent = `📥 根目录 (${i + 1}/${orphanIds.length})`;
                 const convData = await getConversation(orphanIds[i], workspaceId);
@@ -658,7 +687,7 @@
             for (const project of projects) {
                 const projectName = sanitizeFilename(project.title);
                 btn.textContent = `📂 项目: ${project.title}`;
-                const projectConvIds = await collectIds(btn, workspaceId, project.id);
+                const projectConvIds = await collectIds(btn, workspaceId, project.id, cloudCfg);
                 if (projectConvIds.length === 0) continue;
                 for (let i = 0; i < projectConvIds.length; i++) {
                     btn.textContent = `📥 ${project.title.substring(0, 10)}... (${i + 1}/${projectConvIds.length})`;
@@ -696,13 +725,14 @@
                         provider: cloudCfg.provider,
                         bucket: cloudCfg.bucket,
                         region: cloudCfg.region,
+                        backupScope: cloudCfg.backupScope === 'full' ? 'full' : 'incremental',
                         objectKey,
                         url: buildCloudPublicUrl(cloudCfg, objectKey),
                         filename,
                         accountEmail,
                         batchNo,
                     });
-                    if (source === 'manual') markManualBackupDone(targetKey);
+                    markCloudBackupDone(targetKey, source);
                     if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
                 } else {
                     if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
@@ -733,40 +763,44 @@
     }
 
     function startAutoBackupIfNeeded() {
-        setTimeout(async () => {
+        let autoBackupRunning = false;
+        const runAutoBackupCheck = async () => {
+            if (autoBackupRunning) return;
             const cloudCfg = loadCloudConfig();
             if (!cloudCfg.autoBackupEnabled || !hasCompleteCloudConfig(cloudCfg)) return;
+            autoBackupRunning = true;
 
-            const targets = [{ mode: 'personal', workspaceId: null }];
-            detectAllWorkspaceIds().forEach(workspaceId => {
-                targets.push({ mode: 'team', workspaceId });
-            });
-            const dailyLimit = Math.max(1, Number(cloudCfg.dailyLimit || 3));
-            const dueSlot = getCurrentBackupSlot(dailyLimit);
-            const accountEmail = getCurrentAccountEmail();
+            try {
+                const targets = [{ mode: 'personal', workspaceId: null }];
+                detectAllWorkspaceIds().forEach(workspaceId => {
+                    targets.push({ mode: 'team', workspaceId });
+                });
+                const intervalMs = getAutoBackupIntervalMs(cloudCfg.dailyLimit);
+                const accountEmail = getCurrentAccountEmail();
 
-            for (const target of targets) {
-                const targetKey = getBackupTargetKey(target.mode, target.workspaceId);
-                const state = getTodayBackupState(targetKey);
-                if (state.manualBackupDone) continue;
+                for (const target of targets) {
+                    const targetKey = getBackupTargetKey(target.mode, target.workspaceId);
+                    const state = getBackupState(targetKey);
+                    if (!isAutoBackupDue(state, intervalMs)) continue;
 
-                for (let slot = 1; slot <= dueSlot; slot++) {
-                    if (state.completedSlots.includes(slot)) continue;
                     try {
                         await startExportProcess(target.mode, target.workspaceId, {
                             downloadLocal: false,
                             source: 'auto',
-                            batchNo: slot,
+                            batchNo: Math.max(1, Number(state.autoCount || 0) + 1),
                             silent: true,
                             accountEmail,
                         });
-                        markAutoBackupDone(targetKey, slot);
                     } catch (err) {
                         console.error('[ChatGPT Exporter] 自动备份失败:', targetKey, err);
                     }
                 }
+            } finally {
+                autoBackupRunning = false;
             }
-        }, 5000);
+        };
+        setTimeout(runAutoBackupCheck, 5000);
+        setInterval(runAutoBackupCheck, 60 * 1000);
     }
 
     // ============================================================
@@ -788,8 +822,9 @@
         return projects;
     }
 
-    async function collectIds(btn, workspaceId, gizmoId) {
+    async function collectIds(btn, workspaceId, gizmoId, cloudCfg = loadCloudConfig()) {
         const all = new Set();
+        const cutoffMs = getIncrementalCutoffMs();
         const deviceId = getOaiDeviceId();
         if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
         const headers = { 'Authorization': `Bearer ${accessToken}`, 'oai-device-id': deviceId };
@@ -801,7 +836,9 @@
                 const r = await fetch(`/backend-api/gizmos/${gizmoId}/conversations?cursor=${cursor}`, { headers });
                 if (!r.ok) throw new Error(`列举项目对话列表失败 (${r.status})`);
                 const j = await r.json();
-                j.items?.forEach(it => all.add(it.id));
+                j.items?.forEach(it => {
+                    if (it.id && shouldIncludeConversationItem(it, cloudCfg, cutoffMs)) all.add(it.id);
+                });
                 cursor = j.cursor;
                 await sleep(jitter());
             } while (cursor);
@@ -817,7 +854,9 @@
                     if (!r.ok) throw new Error(`列举项目外对话列表失败 (${r.status})`);
                     const j = await r.json();
                     if (j.items && j.items.length > 0) {
-                        j.items.forEach(it => all.add(it.id));
+                        j.items.forEach(it => {
+                            if (it.id && shouldIncludeConversationItem(it, cloudCfg, cutoffMs)) all.add(it.id);
+                        });
                         has_more = j.items.length === PAGE_LIMIT;
                         offset += j.items.length;
                     } else {
@@ -894,11 +933,12 @@
         const items = rows.map((row, index) => {
             const target = row.mode === 'team' ? `团队空间 ${escapeHtml(row.workspaceId || '-')}` : '个人空间';
             const provider = row.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS';
+            const scope = row.backupScope === 'full' ? '全量' : '增量';
             return `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px;background:#fff;">
                 <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:8px;">
                     <div>
                         <div style="font-weight:700;color:#111827;font-size:14px;">${escapeHtml(getCloudBackupKindLabel(row.kind))}</div>
-                        <div style="color:#6b7280;font-size:12px;margin-top:3px;">${escapeHtml(formatHistoryTime(row.createdAt))} · ${escapeHtml(target)} · 第 ${escapeHtml(row.batchNo || 1)} 批</div>
+                        <div style="color:#6b7280;font-size:12px;margin-top:3px;">${escapeHtml(formatHistoryTime(row.createdAt))} · ${escapeHtml(target)} · ${scope} · 第 ${escapeHtml(row.batchNo || 1)} 批</div>
                     </div>
                     <span style="white-space:nowrap;background:#eef2ff;color:#4338ca;border-radius:99px;padding:3px 8px;font-size:12px;font-weight:700;">${provider}</span>
                 </div>
@@ -966,6 +1006,8 @@
         const pc = cfg.provider === 'cos' ? 'selected' : '';
         const ec = cfg.enabled ? 'checked' : '';
         const ac = cfg.autoBackupEnabled !== false ? 'checked' : '';
+        const si = cfg.backupScope !== 'full' ? 'selected' : '';
+        const sf = cfg.backupScope === 'full' ? 'selected' : '';
 
         dialog.innerHTML = `
 <h2 style="margin:0 0 20px;font-size:17px;font-weight:700;">☁️ 云存储配置</h2>
@@ -1008,6 +1050,13 @@
   <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">存储路径前缀</label>
   <input id="cc-prefix" type="text" value="${cfg.pathPrefix}" placeholder="backup/ai/chatgpt-export" style="${S.input}">
 </div>
+<div style="margin-bottom:14px;">
+  <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">备份范围</label>
+  <select id="cc-backup-scope" style="${S.input}">
+    <option value="incremental" ${si}>增量备份（最近 24 小时内更新）</option>
+    <option value="full" ${sf}>全量备份（所有聊天记录）</option>
+  </select>
+</div>
 <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;cursor:pointer;">
   <input type="checkbox" id="cc-auto-enabled" ${ac} style="width:16px;height:16px;">
   <span style="font-weight:600;">启用自动备份（仅上传云端，不下载本地）</span>
@@ -1038,6 +1087,7 @@
             region: dialog.querySelector('#cc-region').value.trim(),
             endpoint: dialog.querySelector('#cc-endpoint').value.trim(),
             pathPrefix: dialog.querySelector('#cc-prefix').value.trim() || 'backup/ai/chatgpt-export',
+            backupScope: dialog.querySelector('#cc-backup-scope').value === 'full' ? 'full' : 'incremental',
             autoBackupEnabled: dialog.querySelector('#cc-auto-enabled').checked,
             dailyLimit: Math.max(1, Number(dialog.querySelector('#cc-daily-limit').value || 3)),
         });
@@ -1051,6 +1101,7 @@
             dialog.querySelector('#cc-region').value = nextCfg.region || '';
             dialog.querySelector('#cc-endpoint').value = nextCfg.endpoint || '';
             dialog.querySelector('#cc-prefix').value = nextCfg.pathPrefix || 'backup/ai/chatgpt-export';
+            dialog.querySelector('#cc-backup-scope').value = nextCfg.backupScope === 'full' ? 'full' : 'incremental';
             dialog.querySelector('#cc-auto-enabled').checked = nextCfg.autoBackupEnabled !== false;
             dialog.querySelector('#cc-daily-limit').value = Number(nextCfg.dailyLimit || 3);
         };

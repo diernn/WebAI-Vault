@@ -25,6 +25,14 @@ assert(
 );
 
 assert(
+    source.includes("backupScope: 'incremental'") &&
+    source.includes("cc-backup-scope") &&
+    source.includes("value=\"incremental\"") &&
+    source.includes("value=\"full\""),
+    '云存储设置必须提供全量/增量备份选项，且默认增量'
+);
+
+assert(
     source.includes('const savedConfigs = rawStore?.configs || rawStore?.cloudConfigs || {};'),
     '保存 cloudConfigs 结构时不能被 normalizeCloudConfigStore 重置为空配置'
 );
@@ -40,8 +48,8 @@ assert(
 );
 
 assert(
-    source.includes('startAutoBackupIfNeeded') && source.includes('manualBackupDone') && source.includes('dailyLimit'),
-    '必须支持每日自动备份次数限制，并在手动备份后跳过自动备份'
+    source.includes('startAutoBackupIfNeeded') && source.includes('lastCloudBackupAt') && source.includes('dailyLimit'),
+    '必须支持按最近一次云端备份时间和每日次数计算自动备份间隔'
 );
 
 assert(
@@ -50,22 +58,42 @@ assert(
 );
 
 assert(
-    source.includes('getCurrentBackupSlot') && source.includes('Math.floor(hoursSinceStart / intervalHours) + 1'),
-    '自动备份必须按 24/次数 的时间窗口计算当前应完成批次'
+    source.includes('getAutoBackupIntervalMs') && source.includes('24 * 60 * 60 * 1000 / limit'),
+    '自动备份间隔必须按 24 / dailyLimit 小时滚动计算'
 );
 
 assert(
-    source.includes('completedSlots') &&
-    source.includes('if (!state.completedSlots.includes(dueSlot))') &&
-    source.includes('lastAutoBackupHour') &&
-    source.includes('getLocalHourKey') &&
+    source.includes('isAutoBackupDue') &&
+    source.includes('!state.lastCloudBackupAt') &&
+    source.includes('Date.now() - lastTime >= intervalMs') &&
     !source.includes('for (let slot = 1; slot <= dueSlot; slot++)'),
-    '自动备份只能执行当前时间窗口，且同一空间同一小时最多自动备份一次'
+    '自动备份必须在首次无记录时立即执行，之后等待完整间隔，不能集中补传'
+);
+
+assert(
+    source.includes('previousTargetState') &&
+    source.includes('lastCloudBackupAt: previousTargetState.lastCloudBackupAt'),
+    '最近一次云端备份时间必须跨日期保留，避免午夜后立即重复自动备份'
 );
 
 assert(
     source.includes('getCurrentAccountEmail') && source.includes('accountEmail'),
     '保存文件名必须带上当前账号邮箱'
+);
+
+assert(
+    source.includes('getConversationUpdatedAt') &&
+    source.includes('getIncrementalCutoffMs') &&
+    source.includes('shouldIncludeConversationItem') &&
+    source.includes("cfg?.backupScope !== 'incremental'") &&
+    source.includes('24 * 60 * 60 * 1000'),
+    '增量备份必须按会话最后更新时间戳筛选最近 24 小时内有更新的对话'
+);
+
+assert(
+    source.includes('collectIds(btn, workspaceId, null, cloudCfg)') &&
+    source.includes('collectIds(btn, workspaceId, project.id, cloudCfg)'),
+    '导出流程必须把备份范围配置传入项目外和项目内会话采集'
 );
 
 assert(
