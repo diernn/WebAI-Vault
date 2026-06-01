@@ -177,6 +177,7 @@ function extractExportConversations(record) {
         .map(file => {
             try {
                 const conversation = JSON.parse(file.content);
+                attachExportFileToLocalAssets(conversation, record.id);
                 return {
                     identity,
                     sourceFile: record.id,
@@ -293,12 +294,25 @@ function loadConversation(fileId, conversationPath) {
     const item = parsed.data.conversations.find(file => file.id === conversationPath);
     if (!item) throw new Error('会话不存在');
     const conversation = item.conversation;
+    attachExportFileToLocalAssets(conversation, fileId);
     return {
         exportFile: fileId,
         path: conversationPath,
         conversation,
         messages: extractConversationMessages(conversation),
     };
+}
+
+function attachExportFileToLocalAssets(conversation, fileId) {
+    Object.values(conversation?.mapping || {}).forEach(node => {
+        const parts = node?.message?.content?.parts;
+        if (!Array.isArray(parts)) return;
+        parts.forEach(part => {
+            if (part?.metadata?.local_export?.asset_path) {
+                part.metadata.local_export.export_file = fileId;
+            }
+        });
+    });
 }
 
 function extractTextFromContent(content) {
@@ -312,6 +326,27 @@ function extractTextFromContent(content) {
     if (content.content_type === 'user_editable_context') return '';
     if (typeof content.content === 'string') return content.content;
     return '';
+}
+
+function extractMediaItems(content) {
+    if (!content || !Array.isArray(content.parts)) return [];
+    return content.parts
+        .filter(part => part && typeof part === 'object' && part.content_type === 'image_asset_pointer')
+        .map(part => ({
+            type: 'image',
+            assetPointer: part.asset_pointer || '',
+            url: part.metadata?.local_export?.asset_path
+                ? `/api/export-asset?file=${encodeURIComponent(part.metadata.local_export.export_file || '')}&path=${encodeURIComponent(part.metadata.local_export.asset_path)}`
+                : (part.metadata?.asset_pointer_link || part.metadata?.watermarked_asset_pointer || ''),
+            localStatus: part.metadata?.local_export?.status || '',
+            localAssetPath: part.metadata?.local_export?.asset_path || '',
+            width: part.width || part.metadata?.generation?.width || null,
+            height: part.height || part.metadata?.generation?.height || null,
+            sizeBytes: part.size_bytes || null,
+            genId: part.metadata?.generation?.gen_id || part.metadata?.dalle?.gen_id || '',
+            orientation: part.metadata?.generation?.orientation || '',
+            prompt: part.metadata?.dalle?.prompt || '',
+        }));
 }
 
 function extractContentReferences(message) {
@@ -364,15 +399,18 @@ function extractConversationMessages(conversation) {
         const hidden = message?.metadata?.is_visually_hidden_from_conversation ||
             message?.metadata?.is_user_system_message ||
             message?.metadata?.is_contextual_answers_system_message;
-        if ((role === 'user' || role === 'assistant') && !hidden) {
+        const media = extractMediaItems(message?.content);
+        const displayRole = role === 'tool' && media.length ? 'assistant' : role;
+        if ((displayRole === 'user' || displayRole === 'assistant') && !hidden) {
             const content = extractTextFromContent(message.content).trim();
-            if (content) {
+            if (content || media.length) {
                 messages.push({
                     id: message.id || node.id,
-                    role,
+                    role: displayRole,
                     content,
                     createTime: message.create_time || null,
                     contentReferences: extractContentReferences(message),
+                    media,
                 });
             }
         }
@@ -492,6 +530,26 @@ function savePrompt(id, content) {
     return { id, title: promptTitleFromId(id), path: `promts/${filename}` };
 }
 
+function readExportAsset(fileId, assetPath) {
+    const filePath = safeResolve(EXPORT_DIR, fileId);
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const item = data.files?.find(file => file.path === assetPath);
+    if (!item?.content) throw new Error('导出资源不存在');
+    return item.content;
+}
+
+function sendDataUrlAsset(res, dataUrl) {
+    const match = String(dataUrl || '').match(/^data:([^;,]+);base64,(.+)$/);
+    if (!match) throw new Error('导出资源格式无效');
+    const buffer = Buffer.from(match[2], 'base64');
+    applyCors(res);
+    res.writeHead(200, {
+        'Content-Type': match[1],
+        'Cache-Control': 'public, max-age=31536000',
+    });
+    res.end(buffer);
+}
+
 function buildProviderPayload(body, stream) {
     return {
         model: body.model,
@@ -600,6 +658,12 @@ async function routeApi(req, res, pathname) {
             const url = new URL(req.url, 'http://localhost');
             return sendJson(res, 200, { content: readPrompt(url.searchParams.get('id')) });
         }
+        if (req.method === 'GET' && pathname === '/api/export-asset') {
+            const url = new URL(req.url, 'http://localhost');
+            const dataUrl = readExportAsset(url.searchParams.get('file'), url.searchParams.get('path'));
+            sendDataUrlAsset(res, dataUrl);
+            return;
+        }
         if (req.method === 'POST' && pathname === '/api/save-prompt') {
             const body = await readJsonBody(req);
             return sendJson(res, 200, { ok: true, prompt: savePrompt(body.id, body.content) });
@@ -682,5 +746,6 @@ module.exports = {
     getExportIdentity,
     mergeConversations,
     buildLocalizedLibraries,
+    sendDataUrlAsset,
     createServer,
 };

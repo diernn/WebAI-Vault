@@ -259,6 +259,107 @@
         exportEntries.push({ path, content });
     }
 
+    function getImageAssetParts(convData) {
+        const parts = [];
+        Object.values(convData?.mapping || {}).forEach(node => {
+            const messageParts = node?.message?.content?.parts;
+            if (!Array.isArray(messageParts)) return;
+            messageParts.forEach(part => {
+                if (part?.content_type === 'image_asset_pointer' && part.asset_pointer) parts.push(part);
+            });
+        });
+        return parts;
+    }
+
+    function getAssetFileId(assetPointer) {
+        return String(assetPointer || '').replace(/^sediment:\/\//, '').replace(/^file-service:\/\//, '');
+    }
+
+    function getImageAssetCandidateUrls(part) {
+        const fileId = getAssetFileId(part.asset_pointer);
+        return [
+            part.metadata?.asset_pointer_link,
+            part.metadata?.watermarked_asset_pointer,
+            fileId ? `/backend-api/files/${encodeURIComponent(fileId)}/download` : '',
+            fileId ? `/backend-api/files/${encodeURIComponent(fileId)}/content` : '',
+            fileId ? `/api/files/${encodeURIComponent(fileId)}/download` : '',
+        ].filter(Boolean);
+    }
+
+    function gmGetBlob(url, headers = {}) {
+        return new Promise((resolve) => {
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url,
+                headers,
+                responseType: 'blob',
+                onload(resp) {
+                    if (resp.status >= 200 && resp.status < 300 && resp.response) {
+                        resolve({ ok: true, status: resp.status, blob: resp.response, url });
+                    } else {
+                        resolve({ ok: false, status: resp.status, message: resp.responseText || `HTTP ${resp.status}`, url });
+                    }
+                },
+                onerror(err) { resolve({ ok: false, status: 0, message: String(err.error || '网络错误'), url }); },
+                ontimeout() { resolve({ ok: false, status: 0, message: '请求超时', url }); },
+                timeout: 120000,
+            });
+        });
+    }
+
+    function blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(reader.error || new Error('图片读取失败'));
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    async function fetchImageAssetDataUrl(part, workspaceId) {
+        const headers = {};
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+        if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
+        for (const url of getImageAssetCandidateUrls(part)) {
+            if (String(url).startsWith('sediment://') || String(url).startsWith('file-service://')) continue;
+            const result = await gmGetBlob(url, headers);
+            if (!result.ok) continue;
+            const dataUrl = await blobToDataUrl(result.blob);
+            if (dataUrl.startsWith('data:image/')) return { dataUrl, sourceUrl: result.url };
+        }
+        return null;
+    }
+
+    async function hydrateConversationImageAssets(convData, exportEntries, basePath, workspaceId) {
+        const imageParts = getImageAssetParts(convData);
+        if (!imageParts.length) return;
+        const convId = sanitizeNamePart(convData.conversation_id || 'conversation');
+        for (let index = 0; index < imageParts.length; index++) {
+            const part = imageParts[index];
+            const fileId = sanitizeNamePart(getAssetFileId(part.asset_pointer) || `image-${index + 1}`);
+            const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
+            const assetPath = `${cleanBasePath}assets/${convId}/${String(index + 1).padStart(2, '0')}-${fileId}.data-url.txt`;
+            part.metadata = part.metadata || {};
+            part.metadata.local_export = {
+                asset_path: assetPath,
+                exported_at: new Date().toISOString(),
+                status: 'pointer_only',
+            };
+            try {
+                const fetched = await fetchImageAssetDataUrl(part, workspaceId);
+                if (!fetched) continue;
+                const dataUrl = fetched.dataUrl;
+                addExportFile(exportEntries, assetPath, dataUrl);
+                part.metadata.local_export.status = 'embedded_data_url';
+                part.metadata.local_export.source_url = fetched.sourceUrl;
+                part.metadata.local_export.bytes = dataUrl.length;
+            } catch (err) {
+                part.metadata.local_export.status = 'fetch_failed';
+                part.metadata.local_export.error = err.message || String(err);
+            }
+        }
+    }
+
     function buildJsonExportBlob(exportEntries) {
         const payload = {
             exported_at: new Date().toISOString(),
@@ -406,8 +507,18 @@
         const nowIso = date.toISOString();
         state.lastCloudBackupAt = nowIso;
         if (source === 'auto') state.lastAutoBackupAt = nowIso;
-        state.autoCount = Number(state.autoCount || 0) + (source === 'auto' ? 1 : 0);
         state.manualBackupDone = source === 'manual' ? true : state.manualBackupDone;
+        saveTargetBackupState(state);
+    }
+
+    function getNextBackupVersion(targetKey) {
+        const state = getBackupState(targetKey);
+        return Math.max(1, Number(state.autoCount || 0) + 1);
+    }
+
+    function markBackupVersionUsed(targetKey, version) {
+        const state = getBackupState(targetKey);
+        state.autoCount = Math.max(Number(state.autoCount || 0), Number(version || 1));
         saveTargetBackupState(state);
     }
 
@@ -654,7 +765,7 @@
         const {
             downloadLocal = true,
             source = 'manual',
-            batchNo = 1,
+            batchNo = null,
             silent = false,
         } = options;
         const btn = getExportButton();
@@ -669,6 +780,7 @@
         const cloudCfg = loadCloudConfig();
         try {
             const exportEntries = [];
+            const backupVersion = Number(batchNo || getNextBackupVersion(targetKey));
 
             btn.textContent = '📂 获取项目外对话…';
             const orphanIds = await collectIds(btn, workspaceId, null, cloudCfg);
@@ -677,6 +789,7 @@
                 const convData = await getConversation(orphanIds[i], workspaceId);
                 const jsonName = generateUniqueFilename(convData);
                 const mdName = generateMarkdownFilename(convData);
+                await hydrateConversationImageAssets(convData, exportEntries, '', workspaceId);
                 addExportFile(exportEntries, jsonName, JSON.stringify(convData, null, 2));
                 addExportFile(exportEntries, mdName, convertConversationToMarkdown(convData));
                 await sleep(jitter());
@@ -694,6 +807,7 @@
                     const convData = await getConversation(projectConvIds[i], workspaceId);
                     const jsonName = generateUniqueFilename(convData);
                     const mdName = generateMarkdownFilename(convData);
+                    await hydrateConversationImageAssets(convData, exportEntries, projectName, workspaceId);
                     addExportFile(exportEntries, `${projectName}/${jsonName}`, JSON.stringify(convData, null, 2));
                     addExportFile(exportEntries, `${projectName}/${mdName}`, convertConversationToMarkdown(convData));
                     await sleep(jitter());
@@ -705,14 +819,14 @@
             const baseName = mode === 'team'
                 ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
                 : `chatgpt_personal_backup_${accountEmail}`;
-            const filename = `${baseName}.json`;
+            const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', backupVersion);
+            const filename = objectKey.split('/').pop();
             const blob = downloadLocal
                 ? downloadJsonExport(exportEntries, filename)
                 : buildJsonExportBlob(exportEntries);
 
             if (hasCompleteCloudConfig(cloudCfg)) {
                 btn.textContent = '☁️ 上传到云存储…';
-                const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', batchNo);
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
                     appendCloudBackupHistory({
@@ -730,14 +844,16 @@
                         url: buildCloudPublicUrl(cloudCfg, objectKey),
                         filename,
                         accountEmail,
-                        batchNo,
+                        batchNo: backupVersion,
                     });
+                    markBackupVersionUsed(targetKey, backupVersion);
                     markCloudBackupDone(targetKey, source);
                     if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
                 } else {
                     if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
                 }
             } else {
+                if (downloadLocal) markBackupVersionUsed(targetKey, backupVersion);
                 if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
             }
 
@@ -787,7 +903,6 @@
                         await startExportProcess(target.mode, target.workspaceId, {
                             downloadLocal: false,
                             source: 'auto',
-                            batchNo: Math.max(1, Number(state.autoCount || 0) + 1),
                             silent: true,
                             accountEmail,
                         });

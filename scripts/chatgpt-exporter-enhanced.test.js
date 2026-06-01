@@ -48,6 +48,14 @@ assert(
 );
 
 assert(
+    source.includes('getNextBackupVersion') &&
+    source.includes('markBackupVersionUsed') &&
+    source.includes("objectKey.split('/').pop()") &&
+    !source.includes('const filename = `${baseName}.json`;'),
+    '手动本地备份文件名必须与自动云端备份对象名一致，并使用递增版本号'
+);
+
+assert(
     source.includes('startAutoBackupIfNeeded') && source.includes('lastCloudBackupAt') && source.includes('dailyLimit'),
     '必须支持按最近一次云端备份时间和每日次数计算自动备份间隔'
 );
@@ -94,6 +102,15 @@ assert(
     source.includes('collectIds(btn, workspaceId, null, cloudCfg)') &&
     source.includes('collectIds(btn, workspaceId, project.id, cloudCfg)'),
     '导出流程必须把备份范围配置传入项目外和项目内会话采集'
+);
+
+assert(
+    source.includes('hydrateConversationImageAssets') &&
+    source.includes('image_asset_pointer') &&
+    source.includes('local_export') &&
+    source.includes('blobToDataUrl') &&
+    source.includes('addExportFile(exportEntries, assetPath, dataUrl)'),
+    '导出阶段必须解析图片资产指针，并保存可访问 URL 或图片二进制 data URL'
 );
 
 assert(

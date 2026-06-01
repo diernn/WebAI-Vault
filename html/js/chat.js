@@ -27,8 +27,41 @@ function renderMessage(message, index) {
   const navText = message.role === 'user' ? summarizeForNav(message.content) : '';
   return `
     <article class="message-row ${message.role}" id="message-${index}" data-nav-text="${escapeAttribute(navText)}">
-      <div class="bubble markdown-body">${renderMarkdown(message.content, { contentReferences: message.contentReferences || [] })}</div>
+      <div class="bubble markdown-body">
+        ${message.content ? renderMarkdown(message.content, { contentReferences: message.contentReferences || [] }) : ''}
+        ${renderMediaItems(message.media || [])}
+      </div>
     </article>
+  `;
+}
+
+function renderMediaItems(mediaItems) {
+  if (!mediaItems.length) return '';
+  return `<div class="message-media-grid">${mediaItems.map((item, index) => renderMediaItem(item, index)).join('')}</div>`;
+}
+
+function renderMediaItem(item, index) {
+  const title = `生成图片 ${index + 1}`;
+  const size = [item.width, item.height].filter(Boolean).join(' x ');
+  const bytes = item.sizeBytes ? `${(Number(item.sizeBytes) / 1024 / 1024).toFixed(2)} MB` : '';
+  const meta = [size, bytes, item.orientation].filter(Boolean).join(' · ');
+  const url = item.url && /^https?:\/\//.test(item.url) ? item.url : '';
+  const preview = url
+    ? `<img src="${escapeAttribute(url)}" alt="${escapeAttribute(title)}" loading="lazy">`
+    : `<div class="media-placeholder" aria-label="图片资产指针">
+        <span>IMAGE</span>
+        <small>${escapeAttribute(size || '本地无图片文件')}</small>
+      </div>`;
+  return `
+    <figure class="media-card">
+      ${preview}
+      <figcaption>
+        <strong>${escapeAttribute(title)}</strong>
+        ${meta ? `<span>${escapeAttribute(meta)}</span>` : ''}
+        ${item.genId ? `<code>gen_id: ${escapeAttribute(item.genId)}</code>` : ''}
+        ${item.assetPointer ? `<code>${escapeAttribute(item.assetPointer)}</code>` : ''}
+      </figcaption>
+    </figure>
   `;
 }
 

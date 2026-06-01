@@ -9,6 +9,7 @@ const {
     getExportIdentity,
     mergeConversations,
     buildLocalizedLibraries,
+    sendDataUrlAsset,
 } = require('../server');
 
 const conversation = {
@@ -185,5 +186,17 @@ assert.strictEqual(libraries.length, 1);
 assert.strictEqual(libraries[0].id, 'chatgpt/more.handbag.4d@icloud.com');
 assert.strictEqual(libraries[0].conversations.length, 1);
 assert.strictEqual(libraries[0].conversations[0].conversation.title, '云端较新标题');
+
+let assetStatus = 0;
+let assetHeaders = {};
+let assetBody = null;
+sendDataUrlAsset({
+    setHeader(key, value) { assetHeaders[key] = value; },
+    writeHead(status, headers) { assetStatus = status; assetHeaders = { ...assetHeaders, ...headers }; },
+    end(body) { assetBody = body; },
+}, 'data:image/png;base64,aGVsbG8=');
+assert.strictEqual(assetStatus, 200);
+assert.strictEqual(assetHeaders['Content-Type'], 'image/png');
+assert.strictEqual(Buffer.isBuffer(assetBody), true);
 
 console.log('server tests passed');

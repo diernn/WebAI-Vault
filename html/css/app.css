@@ -343,6 +343,66 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   font-weight: 650;
 }
 
+.message-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.media-card {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.media-card img,
+.media-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #f1f1f1;
+}
+
+.media-placeholder {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.media-placeholder span {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.media-placeholder small {
+  font-size: 12px;
+}
+
+.media-card figcaption {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.media-card figcaption strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.media-card figcaption code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .code-block {
   margin: 18px 0;
   overflow: hidden;
