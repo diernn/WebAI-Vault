@@ -169,6 +169,24 @@
     const jitter = () => BASE_DELAY + Math.random() * JITTER;
     const sanitizeFilename = (name) => name.replace(/[\/\\?%*:|"<>]/g, '-').trim();
 
+    async function fetchChatGptJsonWithRetry(url, options = {}, label = 'ChatGPT API', maxAttempts = 3) {
+        let lastError = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                const response = await fetch(url, options);
+                if (!response.ok) throw new Error(`${label}失败 (${response.status})`);
+                return response.json();
+            } catch (error) {
+                lastError = error;
+                if (attempt >= maxAttempts) break;
+                const delay = 800 * attempt + Math.random() * 500;
+                console.warn(`[ChatGPT Exporter] ${label} 第 ${attempt} 次失败，${Math.round(delay)}ms 后重试。最后错误:`, error);
+                await sleep(delay);
+            }
+        }
+        throw new Error(`${label}失败，最后错误: ${lastError?.message || lastError || '未知错误'}`);
+    }
+
     function getOaiDeviceId() {
         const match = document.cookie.match(/oai-did=([^;]+)/);
         return match ? match[1] : null;
@@ -909,7 +927,7 @@
             btn.textContent = '✅ 完成';
         } catch (e) {
             console.error('[ChatGPT Exporter] 导出错误:', e);
-            alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            if (!silent) alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
             btn.textContent = '⚠️ Error';
         } finally {
             setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
@@ -975,9 +993,10 @@
         const deviceId = getOaiDeviceId();
         if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
         const headers = { 'Authorization': `Bearer ${accessToken}`, 'ChatGPT-Account-Id': workspaceId, 'oai-device-id': deviceId };
-        const r = await fetch('/backend-api/gizmos/snorlax/sidebar', { headers });
-        if (!r.ok) { console.warn(`获取项目列表失败 (${r.status})`); return []; }
-        const data = await r.json();
+        const data = await fetchChatGptJsonWithRetry('/backend-api/gizmos/snorlax/sidebar', { headers }, '获取项目列表').catch(error => {
+            console.warn('[ChatGPT Exporter] 获取项目列表失败，跳过项目导出:', error);
+            return { items: [] };
+        });
         const projects = [];
         data.items?.forEach(item => {
             if (item?.gizmo?.id && item?.gizmo?.display?.name)
@@ -997,9 +1016,11 @@
         if (gizmoId) {
             let cursor = '0';
             do {
-                const r = await fetch(`/backend-api/gizmos/${gizmoId}/conversations?cursor=${cursor}`, { headers });
-                if (!r.ok) throw new Error(`列举项目对话列表失败 (${r.status})`);
-                const j = await r.json();
+                const j = await fetchChatGptJsonWithRetry(
+                    `/backend-api/gizmos/${gizmoId}/conversations?cursor=${cursor}`,
+                    { headers },
+                    `列举项目对话列表 ${gizmoId}`
+                );
                 j.items?.forEach(it => {
                     if (it.id && shouldIncludeConversationItem(it, cloudCfg, cutoffMs)) all.add(it.id);
                 });
@@ -1011,12 +1032,11 @@
                 let offset = 0, has_more = true, page = 0;
                 do {
                     btn.textContent = `📂 项目外对话 (${is_archived ? 'Archived' : 'Active'} p${++page})`;
-                    const r = await fetch(
+                    const j = await fetchChatGptJsonWithRetry(
                         `/backend-api/conversations?offset=${offset}&limit=${PAGE_LIMIT}&order=updated${is_archived ? '&is_archived=true' : ''}`,
-                        { headers }
+                        { headers },
+                        `列举项目外对话列表 ${is_archived ? 'Archived' : 'Active'} p${page}`
                     );
-                    if (!r.ok) throw new Error(`列举项目外对话列表失败 (${r.status})`);
-                    const j = await r.json();
                     if (j.items && j.items.length > 0) {
                         j.items.forEach(it => {
                             if (it.id && shouldIncludeConversationItem(it, cloudCfg, cutoffMs)) all.add(it.id);
@@ -1038,9 +1058,7 @@
         if (!deviceId) throw new Error('无法获取 oai-device-id，请确保已登录并刷新页面。');
         const headers = { 'Authorization': `Bearer ${accessToken}`, 'oai-device-id': deviceId };
         if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
-        const r = await fetch(`/backend-api/conversation/${id}`, { headers });
-        if (!r.ok) throw new Error(`获取对话详情失败 conv ${id} (${r.status})`);
-        const j = await r.json();
+        const j = await fetchChatGptJsonWithRetry(`/backend-api/conversation/${id}`, { headers }, `获取对话详情 ${id}`);
         j.__fetched_at = new Date().toISOString();
         return j;
     }

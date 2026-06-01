@@ -22,8 +22,8 @@
         "is_archived": false,
         "is_starred": null,
         "safe_urls": [
-          "https://docs.google.com/document/d/",
-          "https://www.openai.com"
+          "https://www.openai.com",
+          "https://docs.google.com/document/d/"
         ],
         "blocked_urls": [],
         "default_model_slug": "gpt-5-5-thinking",
@@ -351,7 +351,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:05:35.354Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   {
@@ -393,7 +397,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:13.325Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   {
@@ -435,7 +443,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:16.323Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   {
@@ -477,7 +489,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:19.341Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   {
@@ -519,7 +535,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:22.313Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   {
@@ -561,7 +581,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:25.330Z",
+                        "status": "pointer_only"
+                      }
                     }
                   }
                 ]
@@ -794,7 +818,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:28.330Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: A wide, cinematic futuristic sports promo poster / UI concept scene, overall a high‑tech broadcast graphic for the 2026 World Cup preview. Overall scene: a dramatic nighttime aerial/inside-stadium view with a huge illuminated soccer/football stadium in the right half, a glowing city skyline in the background, and a sleek sci‑fi UI overlay with many typographic panels, neon blues, cyan/teal highlights, gold accents, and holographic effects. The image looks like a promotional poster/homepage slide with many info blocks and HUD elements, plenty of lens flares, light streaks, and a clean broadcast-design aesthetic. **Top/overall layout:** dark navy/black starry sky or space-like gradient background. A small line of text near the top reads “THE WORLD UNITED BY FOOTBALL” (thin uppercase white/grey). Upper left area dominated by huge bold 3D-like typography: “2026” in large cyan/blue gradient with a metallic look, and next to it small gold/white Chinese text “新纪元·新舞台·新传奇” with decorative slashes/stripes. Below and spanning much of the left side in enormous white/silver metallic Chinese characters: “世界杯赛事” and underneath in large gradient/blue-and-white: “总预告”. Under that, smaller line: “虚拟版 · WORLD CUP 2026 PREVIEW” (white/blue text, small dot separator, clean sans serif). Top right corner contains a small header line with icons and text: a set of small line icons and labels in Chinese: “全球焦点” “赛程预览” “城市联动” “科技转播” (each with a small icon like a globe, calendar, building/city, camera/broadcast; separated by vertical-like dividers). Far upper right also has a badge-like UI tag: “2026 WORLD CUP PREVIEW” with a small globe/football icon and a rounded/outlined panel. **Right-side stadium and scene:** A massive futuristic stadium dominates the right side, circular/oval with a glowing blue rim and tooth-like exterior structural lights, packed stands glowing with thousands of tiny lights (crowd-like). Inside is a bright green soccer pitch with visible markings. Around the stadium are holographic beams, light trails, and digital effects. Above/around the stadium is a holographic/augmented reality globe (blue, dotted/world map style) with orbiting ring elements and vertical light beams, giving a techy hologram vibe. In the background is a modern city skyline at night with many skyscrapers, some lit in blues and golds; a waterfront/river or bay reflection area is visible. The overall look is neon-cyber, with blue/cyan, white, and gold accents and motion streaks sweeping across the foreground. **Left/middle information panels:** Below the main title on the left is a countdown box. The left panel header in Chinese: “倒计时” above a huge “100” in glowing segmented/digital style cyan numbers; next to it “DAYS” in white. Under/near it a line in Chinese: “梦想开赛  荣耀倒计时” and a small circular/clock-like icon. The countdown panel is framed like a futuristic HUD card with rounded/angled edges and blue glow. To its right is a large statistic card: giant gold “48” with a small icon of people/players to the right, and below it Chinese text “支参赛球队” and beneath that in smaller English “TEAMS COMPETING”. The card has metallic borders and gold highlights. **Bottom section – host cities overview:** A label on the left above the city list: “主办城市概览” with smaller English “HOST CITIES”. Beneath/along the bottom are a row of city cards/tabs (six) with skyline images and bilingual labels, each in a blue/teal framed capsule/card with a small map-pin/locator icon above or near the name. From left to right: 1) Card: Chinese “纽约” with “New York” beneath, with a city skyline image including One World Trade Center-like tower and waterfront (blue lighting). 2) Card: Chinese “洛杉矶” with “Los Angeles” beneath, palm trees and downtown skyline at dusk/sunset. 3) Card: Chinese “墨西哥城” with “Mexico City” beneath, with a prominent golden angel statue (Ángel de la Independencia) and cityscape. 4) Card: Chinese “多伦多” with “Toronto” beneath, with CN Tower and skyline over water. 5) Card: Chinese “迈阿密” with “Miami” beneath, with coastal city/bridges and palm-framed vibe. 6) Card: Chinese “达拉斯” with “Dallas” beneath, with Dallas skyline including distinctive buildings and warm light. At the far right of this row/section there is a small arrow/chevron UI hint (>) as if to scroll/more. **Bottom/footer bar and small details:** Along the very bottom is a sleek footer strip with thin lines and HUD elements. On the left bottom: a circular globe/target icon and text “2026 WORLD CUP PREVIEW” with decorative stripes and a barcode-like or progress-line graphic in blue. In the center: “UNITED.  FUTURE.  GLORY.” in spaced uppercase lights (blue/white), with faint globe iconography. On the right bottom: “PAGE 01” in large text (white “PAGE” and big “01” in cyan/blue) with diagonal accent lines and a gold/blue design flourish. Additional subtle UI elements: small dotted/line patterns, angled borders, glowing edges, and futuristic HUD framing across the poster. The typography is bold, modern, and high-contrast, with metallic/gradient treatments and neon glow. The entire composition is symmetrical in design language, rich in blue neon, with gold highlights on key numbers and accents, conveying a high-end sports broadcast/preview graphic.<|has_watermark|>"
@@ -1044,7 +1072,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:31.331Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: A widescreen futuristic infographic poster, overall scene: a dark blue high-tech UI design with neon accents, a “World Cup schedule” dashboard layout like a sports broadcast graphic. No humans visible. The overall scene is a stadium/tech background with a world map/spacey grid and a glowing football theme; lots of neon blue/cyan/white/gold typography and HUD elements, a timeline across the middle, various panels and stats. Top left: large “2026” in big neon-blue gradient, above/near it “THE WORLD UNITED BY FOOTBALL” and to the right small Chinese motto “新纪元·新舞台·新传奇” with yellow/white slashes; huge bold Chinese title “赛事赛程” in white with metallic/3D effect; beneath it “MATCH SCHEDULE” in smaller white/gray; below that “2026世界杯赛事预告（虚拟版）”. Top right bar: a row of icon labels in small white/blue: “全球焦点”, “赛程预览”, “城市联动”, “科技转播” and at far top-right “2026 WORLD CUP PREVIEW” with a globe/ball icon. Upper center/right: a holographic 3D football (soccer ball) in neon blue with rings and digital orbit effects above a glowing stadium/field outline; a city skyline in the background with lights. Upper right circular HUD panel titled “赛事总览 OVERVIEW” with a donut/ring chart and big number “104” and “MATCHES” inside; to the right a legend: “小组赛 72”, “淘汰赛 28”, “半决赛 2”, “决赛 1”, “总计 104” with colored dots. Main timeline band across middle: left vertical label “赛事阶段” and “STAGE” on a dark panel; the timeline is segmented into four main stages with large headings and dates and icons. Stage 1 (far left): a blue block “01 小组赛” with “GROUP STAGE” and date “06.11 – 06.27”; above/near it a circular icon with people/group symbol; below timeline there is a glowing node and a blue tag “开幕战” and “06.11”; Stage 2 center-left: teal/green block “02 淘汰赛” with “KNOCKOUT STAGE” and date “06.29 – 07.05”; icon above shows a trophy/cup; below appears “高峰赛程” and “06.29 – 07.05”; Stage 3 center-right: gold/yellow block “03 半决赛” with “SEMI FINALS” and “07.09 – 07.10”; icon above shows a bracket/semifinal symbol; below tag “巅峰对决” and “07.09 – 07.10”; Stage 4 far right: gold block “04 决赛” with “FINAL” and “07.19”; icon above shows a crown; below tag “巅峰之夜” and “07.19”. A horizontal timeline line connects the stages with glowing nodes and chevron arrows between stages; each stage has neon accents (blue/teal/gold). Left side small panel: “时间线” and “TIMELINE”. Under the main timeline, a bracket/progression panel titled on the left “晋级路径” and “ROAD TO GLORY”. Under it a flow: first box “小组赛” with “32 支球队” and “8 组 × 4 队” and big “72” and “MATCHES”; arrow to next box “1/8 决赛” with “16 强” and big “8” “MATCHES”; arrow to “1/4 决赛” with “8 强” and big “4” “MATCHES”; arrow to “半决赛” with “4 强” and big “2” “MATCHES”; arrow to “决赛” with “冠军诞生” and big “1” “MATCH”. Bracket boxes are neon blue/teal with icons/shields and dotted/line connectors. Right side panel: “关键数据” and “KEY STATS” with three big stat lines: “104” “MATCHES”; “16” “HOST DAYS”; “1” “FINAL”; accompanied by small icons (stadium/field, calendar, trophy). Bottom area: a wide “每日赛程密度 (参考)” and “DAILY MATCH INTENSITY (EST.)” bar/graph timeline with many vertical bars. Above segments labeled: over the early section “小组赛 最高单日 6 场” in blue; then “淘汰赛 最高单日 4 场” in teal; then “半决赛 最高单日 2 场” in gold; then “决赛 最高单日 1 场” at far right. A date ruler along the bottom with points: “06.11” on far left, “06.27”, “06.29”, “07.05”, “07.09”, “07.10”, and “07.19” on far right; dots and small markers under the bar chart. Bottom footer band: left shows “2026 WORLD CUP PREVIEW” with a globe icon and blue progress-style stripes; center bottom text “UNITED.  FUTURE.  GLORY.” spaced out; bottom right “PAGE 02” with “02” in large light blue and “PAGE” in gray. Overall style: futuristic sports UI, neon blues/teals and golds, high-tech HUD, clean infographic layout, bold sans-serif tech fonts, Chinese and English bilingual text everywhere.<|has_watermark|><|has_borders|>"
@@ -1294,7 +1326,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:34.320Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: A futuristic sports infographic UI, cyber/tech style, dark navy/black background with neon blue, teal and gold accents, a world map and lots of data panels like a dashboard. **Overall scene:** a wide panoramic broadcast/infographic page (soccer/world cup themed) with lots of HUD elements, glowing outlines, dotted lines and icons. It looks like a sci‑fi sports data screen with Chinese and English typography, “2026 WORLD CUP PREVIEW” styling, neon glows, and many boxes/tiles around a central world map. The design is clean, high‑tech, and glossy with metallic neon text, grid patterns, and soccer/planet motifs. **Top/overall header area:** In the very top-left a small line reads “THE WORLD UNITED BY FOOTBALL.” Large bold “2026” ( big blue gradient numbers) with Chinese tagline to the right “新纪元·新舞台·新传奇” and a yellow/orange striped accent. Huge Chinese title in white/metallic: “参赛球队” with smaller English subtitle “QUALIFIED TEAMS”. Beneath it: “2026世界杯赛事预告（虚拟版）”. Top center/upper bar icons and labels: tiny icons and Chinese labels: “全球焦点”, “数据预览”, “赛况联动”, “科技直播”; top right badge/box “2026 WORLD CUP PREVIEW” with a globe icon. **Top center navigation tabs:** a row of tabs/buttons with icons: “48 支球队” with smaller “48 TEAMS”; “全球分布” with “GLOBAL MAP” (this tab highlighted/active in teal); “热门球队” “TOP TEAMS”; “小组前瞻” “GROUP PREVIEW”; “战力指数” “POWER INDEX”.  \n**Left column team cards (stacked):** At upper left a large card for Brazil: a crest with “CBF” and stars, Chinese “巴西” and “BRAZIL” and a small tag “南美”; a gold “战力指数” box with “94”. Under it stats labels: “世界排名” “3”; “进攻指数” “92” with blue bar; “防守指数” “88” with teal/greenish bar; “关键球员” “维尼修斯 Jr.”; on right “晋级概率” and a circular progress ring “92%”. Card has gold accents and dark panel. Below it a card for Argentina: AFA crest and text “阿根廷” “ARGENTINA” with tag “南美”; power index “93”. Stats: “世界排名” “1”; “进攻指数” “93”; “防守指数” “86”; “关键球员” “梅西”; “晋级概率” “90%” in circular ring. **Top center main map section:** A headline/label “全球分布概览” with small English “GLOBAL DISTRIBUTION OVERVIEW” near the top of the map area. A large neon blue wireframe world map with continents outlined and glowing nodes; labeled region callouts with lines and counts: left/center “北美洲” “8 席位” (North America 8 seats); lower left “南美洲” “6 席位” (South America 6 seats); center-right “欧洲” “16 席位” (Europe 16 seats); right “亚洲” “8 席位” (Asia 8 seats); lower center “非洲” “9 席位” (Africa 9 seats); bottom right “大洋洲” “1 席位” (Oceania 1 seat). Curved dotted/arcing connection lines in gold/white link regions, multiple glowing circles at hub points. Upper right near map: “48 支球队 • 16 座城市 • 104 场比赛”. The map sits over a stadium/tech background with circular HUD rings and grid lines. **Right column team cards (stacked):** Top right card France: crest with rooster and “FFF” and two stars; Chinese “法国” and “FRANCE” with tag “欧洲”; power index “92”. Stats: “世界排名” “2”; “进攻指数” “90”; “防守指数” “85”; “关键球员” “姆巴佩”; “晋级概率” “88%” in circular ring. Below it Spain card: crest and “西班牙” “SPAIN” tag “欧洲”; power index “89”. Stats: “世界排名” “6”; “进攻指数” “88”; “防守指数” “84”; “关键球员” “佩德里”; “晋级概率” “84%”. **Bottom row of team cards (center bottom):** Left to right: Germany card: badge with “DEUTSCHER FUSSBALL-BUND” style crest and stars, Chinese “德国” and “GERMANY” with “欧洲”; power index “87”. Stats: “世界排名” “9”; “进攻指数” “82”; “防守指数” “83”; “关键球员” “穆西亚拉”; “晋级概率” “78%”. Next England card: crest with three lions, Chinese “英格兰” and “ENGLAND” with “欧洲”; power index “86”. Stats: “世界排名” “4”; “进攻指数” “84”; “防守指数” “82”; “关键球员” “哈里·凯恩”; “晋级概率” “82%”. Next Japan card: JFA crest, Chinese “日本” and “JAPAN” with “亚洲”; power index “81”. Stats: “世界排名” “18”; “进攻指数” “78”; “防守指数” “76”; “关键球员” “久保建英”; “晋级概率” “68%”. Next USA card: USA shield crest, Chinese “美国” and “USA” with “北美”; power index “80”. Stats: “世界排名” “11”; “进攻指数” “81”; “防守指数” “74”; “关键球员” “普利西奇”; “晋级概率” “70%”. Cards use neon outlines in different accent colors (teal, blue, gold) with stat bars and circular percentage dials. **Right-side distribution panel:** Title “参赛球队分布” and “BY CONTINENT”. A donut/pie chart with center text “48” and below “支球队”. Legend to the right with colored dots and Chinese/pars: “欧洲 16 (33.3%)”; “南美 6 (12.5%)”; “北美 8 (16.7%)”; “亚洲 8 (16.7%)”; “非洲 9 (18.8%)”; “大洋洲 1 (2.1%)”. **Bottom footer elements:** bottom left globe icon and text “2026 WORLD CUP PREVIEW” with blue progress-like stripes and tiny fine print (very small unreadable lines). Center bottom slogan “UNITED. FUTURE. GLORY.” in spaced letters. Bottom right page indicator “PAGE 03” with “03” large and neon blue, and small yellow/orange stripe accents. Overall neon UI, crisp high‑tech infographic, with many panels, bars, circular gauges, and Chinese/English bilingual labels.<|has_watermark|>"
@@ -1543,7 +1579,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:38.327Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: Wide cinematic sports infographic poster / UI screen, dark futuristic stadium theme with neon blue highlights and gold accents, like a “2026 World Cup preview” esports/soccer data dashboard. Overall scene: a complex HUD-style layout with a central hero image of two soccer players and many panels, charts, icons, and Chinese/English text, glowing UI lines, data blocks, and a stadium background with lights and a crowd, high-tech sci-fi sports design. **Top/overall header and large title area:** At the top left in bold large typography: “2026” (big blue/white gradient number) with smaller Chinese line “新纪元·新舞台·新传奇” near it; above that a small line “THE WORLD UNITED BY FCGBBALL” (or similar stylized header). Huge Chinese title “焦点球星” in heavy white/metallic type, with “STAR PLAYERS” beneath it in smaller white letters. Under that: “2026世界杯赛事预告（虚拟版）”. Left-side icons and labels: a row of feature labels including “虚拟球星海报” with English “VIRTUAL STAR POSTER”, “数据面板” with “DATA PANEL”, “AI分析模块” with “AI ANALYSIS” (icons next to each). Top bar/right corner UI: small icons and menu items in Chinese/English like “全球焦点”, “数据驱动”, “赛事联动”, “科技直播”; at far right “2026 WORLD CUP PREVIEW” with a globe/ball-ish emblem. **Central hero players and composition:** Two male soccer players in the center, dramatic lighting, stadium bokeh behind them. Left foreground player: young adult, fair/light skin (Caucasian/ambiguous), dark wet-looking hair, intense focused expression looking upward/forward, strong jawline, wearing a dark navy/black futuristic jersey with gold and light-blue glowing trim/lines, a crest/emblem on chest, number “09” in gold on the front, sleeve/arm patches, and glowing circuit-like highlights. He is in a dynamic pose, turned slightly to the side, shoulders tense, as if running/charging. Right background player: young adult, darker skin tone (Black or mixed), short curly hair, determined expression, looking to the side, wearing a white/light jersey with blue accents and a crest, number “10” visible on chest; he stands behind/offset to the right of the first player, also lit dramatically. Stadium lights and particles/blue glow around them; the composition feels like a sports poster. **Left player profile card (blue/gold panel):** Top label “A-09” in large gold with smaller “NOVA STRIKER” and a small badge-like “前锋 ST”. Below in big Chinese: “诺瓦·凯恩” and beneath it “NOVA KANE”. A crest/shield icon with a star-like emblem and “09”. Info lines: “国籍：北极联邦” “身高：187CM” “体重：82KG” “生日：2002.07.09”. Large rating “总评 94” in big gold/white. Below are stat bars with Chinese labels and numbers: “速度 96”, “射门 93”, “传球 82”, “控球 91”, “防守 48”, “体能 94” with blue/cyan bars and some gold highlights. Bottom-left block “核心特质” (CORE TRAITS) with several icons and labels: “终结者”, “闪电突破”, “空中统治”, “大场面先生”. **Right player profile card (blue/gold panel):** Top label “10” with “ORION PLAYMAKER” and a small “中场 CAM”. Chinese name “奥里昂·维斯塔” and below “ORION VESTA”. Crest/shield with constellation-like icon and “10”. Info: “国籍：南天联盟” “身高：184CM” “体重：75KG” “生日：2003.03.10”. Big rating “总评 92”. Stat list with bars: “速度 90”, “射门 84”, “传球 95”, “控球 96”, “防守 62”, “体能 91”. Bottom-right block “核心特质” (CORE TRAITS) with icons and labels: “手术刀传球”, “节奏大师”, “视野全局”, “关键先生”. **Center/analytics dashboard panels under players:** A wide “AI战术分析” heading with “AI TACTICAL ANALYSIS”. Sub-panels across the center: 1) “热区追踪” / “HEAT MAP” showing two heat map pitch diagrams (one above the other) labeled “A-09” and “10” on the left side; vibrant heatmap colors (red/yellow/green) on soccer field outlines. 2) “跑动轨迹” / “MOVEMENT TRACKING” with a pitch diagram and flowing path lines in blue and gold/yellow, legend “A-09” (blue) and “10” (gold). 3) “射门分布” / “SHOT MAP” with two pitch/goal scatter diagrams: top labeled “A-09” with orange/yellow dots around a goal area; bottom labeled “10” with blue/cyan dots. 4) Right-most analytics panel “胜负影响值” / “IMPACT VALUE” with a circular gauge/donut style: left circle gold “98” with “A-09” beneath, center “综 合 影 响 值” (overall impact value) and right circle blue “91” with “10”. Beneath it a module “关键时刻预测” / “CLUTCH MOMENT PREDICTION” showing “进球概率 78%” and “助攻概率 71%” with a waveform/line chart and time bins along bottom: “0’ 15’ 30’ HT 60’ 75’ 90’”. **Bottom information and footer:** Along bottom-left: a globe icon and “2026 WORLD CUP PREVIEW” with blue accent bars and a small numeric-like code line “AEK-2026/09/09/04-FT-STAR” (stylized). Bottom center motto “UNITED. FUTURE. GLORY.” in spaced letters. Bottom right page indicator “PAGE 04” in bold, with “04” in bright blue. Overall style: neon blue UI, gold highlights, futuristic data dashboard, multiple panels and icons, crisp high-contrast typography, Chinese and English bilingual text, HUD-like borders and glowing elements.<|has_watermark|><|has_borders|>"
@@ -1792,7 +1832,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:41.335Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: A wide, cinematic futuristic infographic poster / UI dashboard about the 2026 World Cup host cities. Overall scene: a dark navy/blue sci‑fi design with neon accents (cyan, electric blue, gold/yellow), many panels, city photos and stadium renders, a central map, and UI iconography. It looks like a high‑tech broadcast/preview graphic with lots of Chinese and English text, multiple boxes and a skyline background, like a sports event info dashboard. Top-left title area: at the very top left “THE WORLD UNITED BY FOOTBALL” in small light text; huge “2026” in bold blue/white; nearby Chinese tagline “新纪元·新舞台·新传奇” in gold; huge white Chinese title “举办城市” with smaller English “HOST CITIES”; below it “2026世界杯赛事预告（虚拟版）”. Under the title area are small icon labels: “16座城市” with “CITIES”; “3大国家” with “COUNTRIES”; “104场比赛” with “MATCHES”; “全境联动” with “CONNECTED”. Top bar across: icons and text near top right “全球焦点”, “数据驱动”, “赛事联动”, “科技直播”; top-right corner box “2026 WORLD CUP PREVIEW” with a globe/ball icon. Upper central hero: a dramatic futuristic city skyline at night with tall illuminated skyscrapers, beams of light shooting upward, and a huge modern stadium in the foreground (oval ring stadium with glowing blue illumination and lots of lights). To the right of the skyline, a panel titled “城市网络 • HOST NETWORK” showing a stylized map of North America with neon connection lines and nodes; legend on the right with colored country labels “美国 USA”, “加拿大 CAN”, “墨西哥 MEX” and icons “比赛城市” and “枢纽机场”. Lines connect bright circular nodes on the map (blue and gold routes).  \nBelow the title and skyline: a section label “城市地标 LANDMARKS & STADIUMS”. Beneath it a row of city cards (six main host city modules) each in a dark-blue framed panel with city image, labels, stadium image and stats: 1) Leftmost: “01 纽约 NEW YORK” with “美国 USA”; skyline/Statue of Liberty image; under it “球场介绍” and stadium name “未来竞技场” with “FUTURE ARENA”; “容量 82,500 | 建成 2025”; and icons at bottom (subway/train, plane, fan plaza style icons). 2) Next: “02 洛杉矶 LOS ANGELES” “美国 USA”; Hollywood sign and city skyline; “球场介绍” and “海岸能量球场” “COAST ENERGY STADIUM”; “容量 70,000 | 建成 2024”; icons row (地铁/轻轨, 机场连接, 球迷广场). 3) Center-left: “03 墨西哥城 MEXICO CITY” “墨西哥 MEX”; city monuments and skyline; “球场介绍” and “高原巨擘球场” “ALTITUDE TITAN STADIUM”; “容量 87,000 | 建成 2025”; icons row. 4) Center-right: “04 多伦多 TORONTO” “加拿大 CAN”; CN Tower and skyline; “球场介绍” and “北境之光球场” “NORTHERN LIGHTS STADIUM”; “容量 58,500 | 建成 2024”; icons row. 5) Next: “05 迈阿密 MIAMI” “美国 USA”; Miami skyline and waterfront with ferris wheel; “球场介绍” and “迈阿密潮汐球场” “MIAMI TIDE STADIUM”; “容量 65,000 | 建成 2024”; icons row. 6) Rightmost: “06 达拉斯 DALLAS” “美国 USA”; Dallas skyline (Reunion Tower-like sphere); “球场介绍” and “星域竞技场” “STARFIELD STADIUM”; “容量 80,000 | 建成 2025”; icons row. Each stadium card includes a futuristic stadium render (sleek, glowing, metallic/blue lighting).  \nBottom large info band: left section titled “交通与观赛信息 TRANSPORT & MATCHDAY INFO”. Under it several sub-panels: “地铁 / 轻轨” “METRO / LIGHT RAIL” with a train image and text “覆盖全部16城” “高频接驳场馆” “赛时延长运营” (and icon). Next “机场连接” “AIRPORT ACCESS” with airplane/terminal image and text “26个国际枢纽机场” “快速通关通道” “专属接驳巴士”. Next “球迷广场” “FAN FEST ZONES” with crowd/concert-like fan plaza image and text “城市核心广场” “大屏直播互动” “美食/音乐/周边”.  \nCenter-bottom “观赛动线 MATCHDAY FLOW” with a horizontal step sequence of icons and labels: “出发” “DEPART” → “抵达城市” “ARRIVE” → “场馆入场” “ENTRY” → “比赛观看” “MATCH” → “球迷广场” “FAN FEST” → “离场返程” “RETURN”.  \nRight-bottom panel titled “观赛指南 MATCHDAY GUIDE” with three metric boxes: first “入场时间” “ENTRY TIME” showing “建议提前” and big “90 分钟” “MINUTES”; second “安检时间” “SECURITY CHECK” showing “平均耗时” and “15–25 分钟” “MINUTES”; third “夜间交通” “NIGHT TRANSPORT” showing “延长运营至” and big “02:00” “AM”. Under/around these are transit icons and labels “地铁延时”, “轻轨加开”, “夜间巴士”, “出租车专区”, “共享出行”.  \nFooter: bottom left “2026 WORLD CUP PREVIEW” with globe icon and a small code-like line “AFC2026-HOSTCITIES-005-CTR”; center footer tagline “UNITED.  FUTURE.  GLORY.” in spaced letters; bottom right “PAGE 05” with the “05” prominent in blue. Overall style: clean futuristic HUD, neon blue/cyan and gold accents, crisp typography in Chinese and English, many icon buttons and panels, high-tech sports event brochure look.<|has_watermark|><|has_borders|>"
@@ -2041,7 +2085,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:44.327Z",
+                        "status": "pointer_only"
+                      }
                     }
                   },
                   "Model caption: A wide futuristic sports broadcast infographic poster / UI dashboard scene, dark blue sci‑fi cyberpunk aesthetic with neon cyan, gold, white and orange accents, heavy HUD panels, stadium/arena backdrop and fireworks, like a high‑tech preview screen. **Overall scene:** A high‑detail digital poster layout for the 2026 World Cup final outlook, with a giant trophy centerpiece and many panels, charts, icons and Chinese/English text in a sci‑fi UI. The composition is symmetrical: a central towering trophy on a pedestal/stage, flanked by information panels on both sides, with a stadium crowd and fireworks behind and a glossy UI/infographic overlay. Lots of glowing lines, neon trims, holographic screens, circular meters, bar charts, and small icons; cinematic lighting, lens flares, and a futuristic broadcast/console look. **Top/overall header:** At the very top left in small text: “THE WORLD UNITED BY FOOTBALL”. Big large number “2026” (bold blue, futuristic font) and nearby Chinese slogans “新纪元 · 新舞台 · 新传奇” in orange/gold. Very large white/metallic Chinese title “决赛展望” with smaller English subtitle “FINAL OUTLOOK” beneath it. Under that: “2026世界杯赛事预告（虚拟版）”. Along the top right are small menu/section labels and icons: “全球焦点”, “数据驱动”, “赛事联动”, “科技直连” and at far right a badge “2026 WORLD CUP PREVIEW”. **Center main image:** A huge golden/silver futuristic trophy (world‑cup‑style globe on twisting metallic arms) on a circular podium / stage with blue/white highlights; the base text ring shows “2026 WORLD CUP” in glowing letters. The environment is a massive stadium interior with a circular roof/arena ring, fireworks bursting (gold, white) and beams of light; a cityscape or futuristic structures visible beyond. Around the trophy are vertical holographic panels/screens showing blue silhouettes/figures and the slogan “UNITED. FUTURE. GLORY.” and other blue UI elements. At the bottom center a reflective walkway and crowd/stands in silhouette, with a plaque-like banner reading “UNITED. FUTURE. GLORY.” and below that Chinese line “世界的终章 · 荣耀的起点” and smaller “THE FINAL CHAPTER OF GLORY”. **Left column top—“冠军预测” / prediction panel:** A large dark HUD box titled “冠军预测  CHAMPION PREDICTION”. Inside a ranked list with flags and percentages: “1  巴西  BRAZIL” with a Brazil flag and a long gold bar and “31%”; “2  法国  FRANCE” with French flag and blue bar and “26%”; “3  阿根廷  ARGENTINA” with Argentina flag and blue/cyan bar and “22%”; “4  英格兰  ENGLAND” with England flag and blue bar and “21%”. On the right of this box is a circular donut/radar meter with glowing rings and text “AI综合预测” and “AI PROJECTION” around it and large “31%” in the center with “巴西” below it. Beneath the list is a small disclaimer line in Chinese: “* 基于AI大数据模拟、球队状态、阵容深度、历史表现等多维度综合评估”. **Left lower panels:** A box titled “AI冠军模拟  AI CHAMPION SIMULATION” with a line chart / probability trend graph. Left axis labeled “胜率 %” with ticks “100”, “75”, “50”, “25”, “0”. Bottom axis labeled “阶段 PROGRESSION” with stages: “小组赛 GROUP STAGE”, “1/8决赛 ROUND OF 16”, “1/4决赛 QUARTER-FINALS”, “半决赛 SEMI-FINALS”, “决赛 FINAL”. Legend on the right lists colored lines: “巴西 BRA”, “法国 FRA”, “阿根廷 ARG”, “英格兰 ENG”. Lines rise toward finals. **Bottom left small panels strip titled “终局预测  FINAL FORECAST” with multiple metrics/icons:** Four or five mini items with icons and big numbers: “夺冠概率波动” / “PROBABILITY VOLATILITY” with “8.7%” and “稳定区间”; “平均进球预测” / “AVG GOALS PREDICTION” with “2.48” and “场均进球”; “点球决胜概率” / “PENALTY PROBABILITY” with “34%” and “可能进入点球”; “加时赛概率” / “EXTRA TIME PROBABILITY” with “29%” and “比赛进入加时”; “冷门概率” / “UPSET PROBABILITY” with “18%” and “黑马逆袭概率”. Each has a circular/hex icon and neon blue styling. **Center bottom matchup panel:** A main matchup card titled “巅峰对决  ULTIMATE SHOWDOWN”. Left side: Brazil section with flag and “巴西” “BRAZIL”, “FIFA排名 2”, “近期战绩  W-W-W-W-W”. Right side: France section with flag and “法国” “FRANCE”, “FIFA排名 3”, “近期战绩  W-W-W-D-W”. In center: big “VS” and beneath “历史交锋” “HEAD TO HEAD” and a circular stat display: “6” on left, “5” on right, and center “平局” “DRAWS” “3”. Bottom line: “最近一次交锋：2025.03.26   法国 2-1 巴西”. The panel includes player portraits: left a young tan/darker-skinned/Latinx/Afro-Latin or mixed-appearance male footballer in yellow Brazil kit (short hair, focused expression, looking right); right a darker-skinned/black French player (short hair, serious face) in blue France kit with number “10”, looking left. **Right top—final night panel:** A large panel titled “决赛之夜  FINAL NIGHT”. Prominent date/time “07.19 20:00” in huge digits. Below: “终极之环球场  ULTIMATE GLOBAL STADIUM” with a location pin icon. Under that row of features with icons: “全球直播” / “WORLDWIDE LIVE”; “百亿观众” / “BILLION AUDIENCE”; “全景沉浸” / “IMMERSIVE 360°”; “8K+呈现” / “ULTRA HD”. Right side of this panel shows a stadium illustration/arena glowing with beams and city lights around it. **Right middle—closing ceremony panel:** Titled “闭幕式预告  CLOSING CEREMONY PREVIEW” with four illustrated segments (holographic thumbnails) each labeled: “灯光秀” “LIGHT SHOW” (with light beams and stadium lights); “球迷盛典” “FAN CARNIVAL” (crowd/celebration scene); “冠军加冕” “CROWNING MOMENT” (trophy/crowning visuals); “全场谢幕” “GRAND FINALE” (fireworks). A subtitle line below: “一场属于全世界的狂欢 · 一段永载史册的荣耀时刻”. **Right lower—trophy visual and specs:** A panel titled “奖杯主视觉  TROPHY VISUAL” showing a close-up of the trophy head with shimmering particles and lights. To the right are specs in Chinese/English: “设计理念  DESIGNED FOR GLORY” and “融合科技与荣耀，象征团结与未来”; “材质构成  MATERIAL & CRAFT” and “未来合金 · 光子镀层 · 手工雕刻”; “高度  HEIGHT” “58 cm”; “重量  WEIGHT” “6.2 kg”; “核心寓意  CORE MEANING” and “团结 · 梦想 · 传承 · 未来”; plus a small wireframe/trophy outline. **Bottom banner and footer:** Bottom left footer reads “2026 WORLD CUP PREVIEW” and a small code “AF2026-HOSTCITIES-006-CN”. Center-bottom large spaced text “UNITED.  FUTURE.  GLORY.” Bottom right page indicator “PAGE 06” in bold with “06” in large blue. Decorative HUD elements, progress bars, arrows, and glowing borders throughout. Overall style: ultra-modern UI, glossy neon blue, gold highlights, crisp typography, many panels and data visualizations, celebratory fireworks and stadium audience atmosphere.<|has_watermark|>"
@@ -2222,7 +2270,7 @@
           }
         },
         "current_node": "71ba58e0-f67b-4c7f-8709-7b519db32620",
-        "__fetched_at": "2026-06-01T07:30:36.242Z"
+        "__fetched_at": "2026-06-01T09:05:35.353Z"
       }
     },
     {
@@ -2244,8 +2292,8 @@
         "is_archived": false,
         "is_starred": null,
         "safe_urls": [
-          "https://www.statefarm.com",
           "https://github.com/openclaw/openclaw",
+          "https://www.statefarm.com",
           "https://www.progressive.com"
         ],
         "blocked_urls": [],
@@ -2703,7 +2751,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:49.953Z",
+                        "status": "pointer_only"
+                      }
                     }
                   }
                 ]
@@ -2870,7 +2922,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:53.323Z",
+                        "status": "pointer_only"
+                      }
                     }
                   }
                 ]
@@ -2895,7 +2951,7 @@
           }
         },
         "current_node": "b406feb6-7dc5-49d8-9590-f9a5bdd19462",
-        "__fetched_at": "2026-06-01T07:30:37.782Z"
+        "__fetched_at": "2026-06-01T09:07:49.953Z"
       }
     },
     {
@@ -2919,8 +2975,8 @@
         "is_archived": false,
         "is_starred": null,
         "safe_urls": [
-          "https://www.statefarm.com",
           "https://www.progressive.com",
+          "https://www.statefarm.com",
           "https://github.com/openclaw/openclaw"
         ],
         "blocked_urls": [],
@@ -3712,7 +3768,11 @@
                       "sanitized": false,
                       "asset_pointer_link": null,
                       "watermarked_asset_pointer": null,
-                      "is_no_auth_placeholder": null
+                      "is_no_auth_placeholder": null,
+                      "local_export": {
+                        "exported_at": "2026-06-01T09:07:57.928Z",
+                        "status": "pointer_only"
+                      }
                     }
                   }
                 ]
@@ -3737,7 +3797,7 @@
           }
         },
         "current_node": "786c734e-495b-469d-a8df-13ee4efc55b5",
-        "__fetched_at": "2026-06-01T07:30:39.133Z"
+        "__fetched_at": "2026-06-01T09:07:57.928Z"
       }
     },
     {
@@ -3762,69 +3822,69 @@
         "is_archived": false,
         "is_starred": null,
         "safe_urls": [
+          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg?utm_source=chatgpt.com",
           "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/send-message",
-          "https://open.douyin.com/platform/resource/docs/develop/webhooks/event-list?utm_source=chatgpt.com",
-          "https://github.com/Airmole/douyin-wss?utm_source=chatgpt.com",
-          "https://pagergpt.ai/ai-chatbot/open-source-chatbot-platforms?utm_source=chatgpt.com",
-          "https://pkg.go.dev/github.com/ArtisanCloud/MediaX/pkg/client/byteDance/douYin/accessTokenClient/im/message?utm_source=chatgpt.com",
-          "https://github.com/terrytz/dy-mcp-server?utm_source=chatgpt.com",
-          "https://github.com/chatwoot/chatwoot?utm_source=chatgpt.com",
-          "https://open.douyin.com/platform/resource/docs/develop/webhooks/event-list",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/developer/operation-norm/operation-standard?utm_source=chatgpt.com",
           "https://github.com/bytedance/douyin-im-group-open-capabilities/blob/main/README.md",
-          "https://github.com/dr-190/ScriptCat-Douyin-Fire-Helper?utm_source=chatgpt.com",
+          "https://www.chatwoot.com/",
+          "https://github.com/pen9un/douyin-chatgpt-bot?utm_source=chatgpt.com",
           "https://developer.open-douyin.com/docs/resource/zh-CN/developer/operation-norm/operation-standard",
-          "https://e.douyin.com/",
-          "https://pagergpt.ai/ai-chatbot/open-source-chatbot-platforms",
-          "https://pkg.go.dev/github.com/ArtisanCloud/MediaX/pkg/client/byteDance/douYin/accessTokenClient/im/message",
-          "https://github.com/Tampermonkey/tampermonkey/issues/1235",
-          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/interaction-management/im",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/open-capabilities/management/private-domain/private-and-group-message",
           "https://github.com/bytedance/douyin-im-group-open-capabilities/blob/main/README.md?utm_source=chatgpt.com",
           "https://open.douyin.com/platform/resource/docs/accession-guide/platform-accession",
-          "https://open.douyin.com/platform/resource/docs/operation-standard/agreement-protocol",
-          "https://open.douyin.com/platform/resource/docs/operation-standard/agreement-protocol?utm_source=chatgpt.com",
-          "https://www.cac.gov.cn/2021-08/20/c_1631050028355286.htm",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/open-capabilities/management/private-domain/private-and-group-message?utm_source=chatgpt.com",
-          "https://gist.github.com/ShabbirHasan1/382dcad0dff1a5d058c14b58b1fff106",
-          "https://github.com/chatwoot/chatwoot",
-          "https://github.com/skepticfx/wshook",
-          "https://github.com/mswjs/interceptors?utm_source=chatgpt.com",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/enterprise-account-open-ability/message-solution?utm_source=chatgpt.com",
-          "https://github.com/rasahq/rasa?utm_source=chatgpt.com",
-          "https://www.progressive.com",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg",
-          "https://github.com/pen9un/douyin-chatgpt-bot?utm_source=chatgpt.com",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/send-message?utm_source=chatgpt.com",
-          "https://github.com/mswjs/interceptors",
-          "https://github.com/Tampermonkey/tampermonkey/issues/2382",
-          "https://github.com/jayvynl/douyin-make-friends",
-          "https://github.com/rxliuli/vista?utm_source=chatgpt.com",
           "https://github.com/Tampermonkey/tampermonkey/issues/1235?utm_source=chatgpt.com",
-          "https://docs.rocket.chat/docs/rasa-app",
-          "https://github.com/Airmole/douyin-wss",
-          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg?utm_source=chatgpt.com",
-          "https://github.com/rxliuli/vista",
-          "https://www.chatwoot.com/?utm_source=chatgpt.com",
-          "https://docs.rocket.chat/docs/rasa-app?utm_source=chatgpt.com",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg?utm_source=chatgpt.com",
-          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg",
-          "https://www.chatwoot.com/",
-          "https://github.com/jayvynl/douyin-make-friends?utm_source=chatgpt.com",
-          "https://gist.github.com/ShabbirHasan1/382dcad0dff1a5d058c14b58b1fff106?utm_source=chatgpt.com",
-          "https://github.com/dr-190/ScriptCat-Douyin-Fire-Helper",
-          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/interaction-management/im?utm_source=chatgpt.com",
-          "https://www.cac.gov.cn/2021-08/20/c_1631050028355286.htm?utm_source=chatgpt.com",
-          "https://open.douyin.com/platform/resource/docs/accession-guide/platform-accession?utm_source=chatgpt.com",
-          "https://github.com/skepticfx/wshook?utm_source=chatgpt.com",
+          "https://github.com/rxliuli/vista?utm_source=chatgpt.com",
           "https://github.com/rasahq/rasa",
+          "https://github.com/jayvynl/douyin-make-friends",
+          "https://e.douyin.com/",
+          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/interaction-management/im",
+          "https://github.com/Tampermonkey/tampermonkey/issues/2382",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/open-capabilities/management/private-domain/private-and-group-message",
+          "https://github.com/Airmole/douyin-wss",
+          "https://open.douyin.com/platform/resource/docs/operation-standard/agreement-protocol",
+          "https://github.com/rxliuli/vista",
+          "https://www.progressive.com",
+          "https://github.com/skepticfx/wshook?utm_source=chatgpt.com",
+          "https://pkg.go.dev/github.com/ArtisanCloud/MediaX/pkg/client/byteDance/douYin/accessTokenClient/im/message?utm_source=chatgpt.com",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/open-capabilities/management/private-domain/private-and-group-message?utm_source=chatgpt.com",
+          "https://github.com/jayvynl/douyin-make-friends?utm_source=chatgpt.com",
+          "https://pkg.go.dev/github.com/ArtisanCloud/MediaX/pkg/client/byteDance/douYin/accessTokenClient/im/message",
+          "https://github.com/mswjs/interceptors",
+          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/interaction-management/im?utm_source=chatgpt.com",
+          "https://open.douyin.com/platform/resource/docs/accession-guide/platform-accession?utm_source=chatgpt.com",
+          "https://github.com/dr-190/ScriptCat-Douyin-Fire-Helper?utm_source=chatgpt.com",
           "https://github.com/terrytz/dy-mcp-server",
-          "https://github.com/openclaw/openclaw",
-          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/enterprise-account-open-ability/message-solution",
+          "https://www.cac.gov.cn/2021-08/20/c_1631050028355286.htm?utm_source=chatgpt.com",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/enterprise-account-open-ability/message-solution?utm_source=chatgpt.com",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/developer/operation-norm/operation-standard?utm_source=chatgpt.com",
+          "https://open.douyin.com/platform/resource/docs/develop/webhooks/event-list",
           "https://www.openai.com",
+          "https://docs.rocket.chat/docs/rasa-app",
+          "https://github.com/mswjs/interceptors?utm_source=chatgpt.com",
+          "https://github.com/skepticfx/wshook",
+          "https://github.com/rasahq/rasa?utm_source=chatgpt.com",
+          "https://open.douyin.com/platform/resource/docs/develop/webhooks/event-list?utm_source=chatgpt.com",
+          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg",
+          "https://open.douyin.com/platform/resource/docs/operation-standard/agreement-protocol?utm_source=chatgpt.com",
+          "https://partner.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg?utm_source=chatgpt.com",
+          "https://gist.github.com/ShabbirHasan1/382dcad0dff1a5d058c14b58b1fff106",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/send-message?utm_source=chatgpt.com",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/interaction-management/private-message/send-msg",
+          "https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/enterprise-account-open-ability/message-solution",
+          "https://github.com/Tampermonkey/tampermonkey/issues/1235",
+          "https://pagergpt.ai/ai-chatbot/open-source-chatbot-platforms",
+          "https://github.com/dr-190/ScriptCat-Douyin-Fire-Helper",
+          "https://www.chatwoot.com/?utm_source=chatgpt.com",
+          "https://pagergpt.ai/ai-chatbot/open-source-chatbot-platforms?utm_source=chatgpt.com",
+          "https://github.com/Airmole/douyin-wss?utm_source=chatgpt.com",
+          "https://docs.rocket.chat/docs/rasa-app?utm_source=chatgpt.com",
+          "https://www.cac.gov.cn/2021-08/20/c_1631050028355286.htm",
+          "https://www.statefarm.com",
           "https://github.com/pen9un/douyin-chatgpt-bot",
           "https://github.com/Tampermonkey/tampermonkey/issues/2382?utm_source=chatgpt.com",
-          "https://www.statefarm.com"
+          "https://github.com/openclaw/openclaw",
+          "https://gist.github.com/ShabbirHasan1/382dcad0dff1a5d058c14b58b1fff106?utm_source=chatgpt.com",
+          "https://github.com/chatwoot/chatwoot?utm_source=chatgpt.com",
+          "https://github.com/chatwoot/chatwoot",
+          "https://github.com/terrytz/dy-mcp-server?utm_source=chatgpt.com"
         ],
         "blocked_urls": [],
         "default_model_slug": "gpt-5-5-thinking",
@@ -12698,7 +12758,7 @@
           }
         },
         "current_node": "2049892d-d65b-4e04-99d7-90c501bbf1c8",
-        "__fetched_at": "2026-06-01T07:30:41.301Z"
+        "__fetched_at": "2026-06-01T09:08:03.465Z"
       }
     },
     {
@@ -21724,5 +21784,5 @@
       }
     }
   ],
-  "updatedAt": "2026-06-01T07:50:51.547Z"
+  "updatedAt": "2026-06-01T09:08:52.036Z"
 }

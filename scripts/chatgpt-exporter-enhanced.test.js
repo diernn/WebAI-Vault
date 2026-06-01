@@ -115,6 +115,14 @@ assert(
 );
 
 assert(
+    source.includes('fetchChatGptJsonWithRetry') &&
+    source.includes('for (let attempt = 1; attempt <= maxAttempts; attempt++)') &&
+    source.includes('最后错误') &&
+    source.includes("if (!silent) alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);"),
+    'ChatGPT 列表和详情 API 必须对 Failed to fetch 做重试，自动静默备份失败时不能弹窗打断页面'
+);
+
+assert(
     source.includes('hydrateConversationImageAssets') &&
     source.includes('image_asset_pointer') &&
     source.includes('local_export') &&
