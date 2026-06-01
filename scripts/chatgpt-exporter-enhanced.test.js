@@ -132,6 +132,14 @@ assert(
 );
 
 assert(
+    source.includes('normalizeChatGptUrl') &&
+    source.includes('new URL(url, location.origin).href') &&
+    source.includes('conversation_id=') &&
+    source.includes('fetch_errors'),
+    '图片资产下载必须把 ChatGPT 相对地址规范化为绝对地址，并记录抓取失败原因'
+);
+
+assert(
     source.includes('dataUrlToPngBlob') &&
     source.includes('uploadCloudImageAssets') &&
     source.includes('buildCloudImageObjectKey') &&
@@ -139,8 +147,10 @@ assert(
     source.includes("cloud_image_object_key") &&
     source.includes("cloud_image_url") &&
     source.includes("image/png") &&
-    source.includes('imageAssetCount'),
-    '自动云端备份必须把已抓取的图片资产额外转换为 .png 并上传到同一云端备份目录'
+    source.includes('imageAssetCount') &&
+    source.includes('imageAssetFoundCount') &&
+    source.includes('imageAssetEmbeddedCount'),
+    '自动云端备份必须把已抓取的图片资产额外转换为 .png 并上传到同一云端备份目录，同时记录发现/抓取/上传数量'
 );
 
 assert(

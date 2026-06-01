@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChatGPT Universal Exporter (Cloud Upload)
-// @version      2.2.0
+// @version      2.2.1
 // @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
 // @author       huhu (cloud upload by Davis)
 // @match        https://chatgpt.com/*
@@ -293,15 +293,26 @@
         return String(assetPointer || '').replace(/^sediment:\/\//, '').replace(/^file-service:\/\//, '');
     }
 
+    function normalizeChatGptUrl(url) {
+        if (!url || String(url).startsWith('sediment://') || String(url).startsWith('file-service://')) return '';
+        return new URL(url, location.origin).href;
+    }
+
     function getImageAssetCandidateUrls(part) {
         const fileId = getAssetFileId(part.asset_pointer);
+        const conversationId = part.__conversation_id || '';
         return [
             part.metadata?.asset_pointer_link,
             part.metadata?.watermarked_asset_pointer,
+            fileId && conversationId ? `/backend-api/conversation/${encodeURIComponent(conversationId)}/interpreter/download?file_id=${encodeURIComponent(fileId)}` : '',
+            fileId && conversationId ? `/backend-api/conversation/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}/download` : '',
+            fileId && conversationId ? `/backend-api/files/${encodeURIComponent(fileId)}/download?conversation_id=${encodeURIComponent(conversationId)}` : '',
+            fileId && conversationId ? `/backend-api/files/${encodeURIComponent(fileId)}/content?conversation_id=${encodeURIComponent(conversationId)}` : '',
+            fileId ? `/backend-api/files/${encodeURIComponent(fileId)}` : '',
             fileId ? `/backend-api/files/${encodeURIComponent(fileId)}/download` : '',
             fileId ? `/backend-api/files/${encodeURIComponent(fileId)}/content` : '',
             fileId ? `/api/files/${encodeURIComponent(fileId)}/download` : '',
-        ].filter(Boolean);
+        ].map(normalizeChatGptUrl).filter(Boolean);
     }
 
     function gmGetBlob(url, headers = {}) {
@@ -366,13 +377,20 @@
         const headers = {};
         if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
         if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
+        const errors = [];
         for (const url of getImageAssetCandidateUrls(part)) {
-            if (String(url).startsWith('sediment://') || String(url).startsWith('file-service://')) continue;
             const result = await gmGetBlob(url, headers);
-            if (!result.ok) continue;
+            if (!result.ok) {
+                errors.push({ url, status: result.status, message: String(result.message || '').slice(0, 240) });
+                continue;
+            }
             const dataUrl = await blobToDataUrl(result.blob);
             if (dataUrl.startsWith('data:image/')) return { dataUrl, sourceUrl: result.url };
+            errors.push({ url, status: result.status, message: '响应不是图片 data-url' });
         }
+        part.metadata = part.metadata || {};
+        part.metadata.local_export = part.metadata.local_export || {};
+        part.metadata.local_export.fetch_errors = errors;
         return null;
     }
 
@@ -382,6 +400,7 @@
         const convId = sanitizeNamePart(convData.conversation_id || 'conversation');
         for (let index = 0; index < imageParts.length; index++) {
             const part = imageParts[index];
+            part.__conversation_id = convData.conversation_id || '';
             const fileId = sanitizeNamePart(getAssetFileId(part.asset_pointer) || `image-${index + 1}`);
             const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
             const assetPath = `${cleanBasePath}assets/${convId}/${String(index + 1).padStart(2, '0')}-${fileId}.data-url.txt`;
@@ -406,6 +425,8 @@
             } catch (err) {
                 part.metadata.local_export.status = 'fetch_failed';
                 part.metadata.local_export.error = err.message || String(err);
+            } finally {
+                delete part.__conversation_id;
             }
         }
     }
@@ -420,6 +441,21 @@
             else console.warn('[ChatGPT Exporter] 图片云端上传失败:', objectKey, result.message);
         }
         return uploaded;
+    }
+
+    function getImageAssetExportStats(exportEntries) {
+        let found = 0;
+        let embedded = 0;
+        exportEntries.forEach(entry => {
+            if (!entry.path?.endsWith('.json') || !entry.content) return;
+            try {
+                getImageAssetParts(JSON.parse(entry.content)).forEach(part => {
+                    found++;
+                    if (part.metadata?.local_export?.status === 'embedded_data_url') embedded++;
+                });
+            } catch (_) {}
+        });
+        return { found, embedded };
     }
 
     function buildJsonExportBlob(exportEntries) {
@@ -896,6 +932,7 @@
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
                     const imageAssets = source === 'auto' ? await uploadCloudImageAssets(cloudCfg, objectKey, exportEntries) : [];
+                    const imageStats = getImageAssetExportStats(exportEntries);
                     appendCloudBackupHistory({
                         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                         createdAt: new Date().toISOString(),
@@ -913,6 +950,8 @@
                         accountEmail,
                         batchNo: backupVersion,
                         imageAssetCount: imageAssets.length,
+                        imageAssetFoundCount: imageStats.found,
+                        imageAssetEmbeddedCount: imageStats.embedded,
                     });
                     markBackupVersionUsed(targetKey, backupVersion);
                     markCloudBackupDone(targetKey, source);
@@ -1128,7 +1167,7 @@
                     <div>Bucket：<code style="word-break:break-all;">${escapeHtml(row.bucket || '-')}</code></div>
                     <div>路径：<code style="word-break:break-all;">${escapeHtml(row.objectKey || '-')}</code></div>
                     <div>文件：<code style="word-break:break-all;">${escapeHtml(row.filename || '-')}</code></div>
-                    <div>图片：<code>${escapeHtml(row.imageAssetCount || 0)}</code> 张 PNG</div>
+                    <div>图片：发现 <code>${escapeHtml(row.imageAssetFoundCount ?? '-')}</code> 张，抓取 <code>${escapeHtml(row.imageAssetEmbeddedCount ?? '-')}</code> 张，上传 <code>${escapeHtml(row.imageAssetCount || 0)}</code> 张 PNG</div>
                 </div>
                 <div style="display:flex;gap:8px;margin-top:10px;">
                     <button data-copy-path="${index}" style="padding:7px 10px;border:1px solid #d1d5db;border-radius:7px;background:#f9fafb;cursor:pointer;font-size:12px;">复制路径</button>
