@@ -113,6 +113,89 @@ assert.strictEqual(
 
 const ossSignedUrl = signCloudReadUrl(
     'https://aimimo.oss-cn-wuhan-lr.aliyuncs.com/backup/ai/chatgpt-export/2026/assets/images/a.png',
+    {
+        provider: 'oss',
+        ...normalizeSystemSettings({
+            cloudStorage: {
+                enabled: true,
+                provider: 'oss',
+                accessKeyId: 'test-ak',
+                accessKeySecret: 'test-sk',
+                bucket: 'aimimo',
+                region: 'cn-wuhan-lr',
+            },
+        }).cloudStorage.configs.oss,
+    }
+);
+assert(ossSignedUrl.includes('OSSAccessKeyId=test-ak'), 'OSS 云端图片 URL 必须追加访问签名');
+assert(ossSignedUrl.includes('Expires='), 'OSS 云端图片 URL 必须包含过期时间');
+assert(ossSignedUrl.includes('Signature='), 'OSS 云端图片 URL 必须包含签名');
+
+const normalizedCloudSettings = normalizeSystemSettings({
+    cloudStorage: {
+        activeProvider: 'cos',
+        configs: {
+            oss: { enabled: true, accessKeyId: 'oss-ak', bucket: 'oss-bucket', region: 'cn-hangzhou' },
+            cos: { enabled: true, accessKeyId: 'cos-ak', bucket: 'cos-bucket', region: 'ap-guangzhou' },
+        },
+    },
+});
+assert.strictEqual(normalizedCloudSettings.cloudStorage.activeProvider, 'cos');
+assert.strictEqual(normalizedCloudSettings.cloudStorage.configs.oss.accessKeyId, 'oss-ak');
+assert.strictEqual(normalizedCloudSettings.cloudStorage.configs.cos.accessKeyId, 'cos-ak');
+
+const legacyCloudSettings = normalizeSystemSettings({
+    cloudStorage: {
+        enabled: true,
+        provider: 'cos',
+        accessKeyId: 'legacy-cos-ak',
+        bucket: 'legacy-cos-bucket',
+        region: 'ap-guangzhou',
+    },
+});
+assert.strictEqual(legacyCloudSettings.cloudStorage.configs.cos.accessKeyId, 'legacy-cos-ak');
+assert.strictEqual(legacyCloudSettings.cloudStorage.configs.oss.accessKeyId, '');
+
+const unsignedOtherHost = signCloudReadUrl(
+    'https://cdn.example.com/assets/images/generated.png',
+    {
+        provider: 'oss',
+        ...normalizeSystemSettings({
+            cloudStorage: {
+                enabled: true,
+                provider: 'oss',
+                accessKeyId: 'test-ak',
+                accessKeySecret: 'test-sk',
+                bucket: 'aimimo',
+                region: 'cn-wuhan-lr',
+            },
+        }).cloudStorage.configs.oss,
+    }
+);
+assert.strictEqual(unsignedOtherHost, 'https://cdn.example.com/assets/images/generated.png', '非当前云存储 bucket 的图片 URL 不应被错误签名');
+
+const cosSignedUrl = signCloudReadUrl(
+    'https://bucket.cos.ap-guangzhou.myqcloud.com/backup/ai/chatgpt-export/a.png',
+    {
+        provider: 'cos',
+        ...normalizeSystemSettings({
+            cloudStorage: {
+                enabled: true,
+                provider: 'cos',
+                accessKeyId: 'cos-ak',
+                accessKeySecret: 'cos-sk',
+                bucket: 'bucket',
+                region: 'ap-guangzhou',
+            },
+        }).cloudStorage.configs.cos,
+    }
+);
+assert(cosSignedUrl.includes('q-ak=cos-ak'), 'COS 云端图片 URL 必须追加访问签名');
+assert(cosSignedUrl.includes('q-signature='), 'COS 云端图片 URL 必须包含签名');
+
+/*
+const old = signCloudReadUrl(
+    'https://aimimo.oss-cn-wuhan-lr.aliyuncs.com/backup/ai/chatgpt-export/2026/assets/images/a.png',
     normalizeSystemSettings({
         cloudStorage: {
             enabled: true,
@@ -124,9 +207,6 @@ const ossSignedUrl = signCloudReadUrl(
         },
     }).cloudStorage
 );
-assert(ossSignedUrl.includes('OSSAccessKeyId=test-ak'), 'OSS 云端图片 URL 必须追加访问签名');
-assert(ossSignedUrl.includes('Expires='), 'OSS 云端图片 URL 必须包含过期时间');
-assert(ossSignedUrl.includes('Signature='), 'OSS 云端图片 URL 必须包含签名');
 
 const cosSignedUrl = signCloudReadUrl(
     'https://bucket.cos.ap-guangzhou.myqcloud.com/backup/ai/chatgpt-export/a.png',
@@ -143,6 +223,7 @@ const cosSignedUrl = signCloudReadUrl(
 );
 assert(cosSignedUrl.includes('q-ak=cos-ak'), 'COS 云端图片 URL 必须追加访问签名');
 assert(cosSignedUrl.includes('q-signature='), 'COS 云端图片 URL 必须包含签名');
+*/
 
 const updated = appendTurnToConversation(conversation, '继续', '可以继续。');
 const updatedMessages = extractConversationMessages(updated);
