@@ -58,10 +58,10 @@ function renderMediaItem(item, index) {
     <figure class="media-card">
       ${preview}
       <figcaption>
-        <strong>${escapeAttribute(title)}</strong>
+        <!--<strong>${escapeAttribute(title)}</strong>-->
         ${meta ? `<span>${escapeAttribute(meta)}</span>` : ''}
         ${item.genId ? `<code>gen_id: ${escapeAttribute(item.genId)}</code>` : ''}
-        ${item.assetPointer ? `<code>${escapeAttribute(item.assetPointer)}</code>` : ''}
+        ${item.assetPointer ? `<!-- <code>${escapeAttribute(item.assetPointer)}</code> -->` : ''}
       </figcaption>
     </figure>
   `;
