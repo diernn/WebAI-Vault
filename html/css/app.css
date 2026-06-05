@@ -665,6 +665,18 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   gap: 7px;
 }
 
+.settings-form .inline-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.settings-form .inline-check input {
+  width: 16px;
+  min-height: 16px;
+  padding: 0;
+}
+
 .settings-form label span {
   color: var(--muted);
   font-size: 13px;

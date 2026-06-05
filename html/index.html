@@ -33,7 +33,7 @@
           <h1 id="conversationTitle">选择一个历史记录</h1>
           <p id="conversationMeta">正在读取本地导出记录。</p>
         </div>
-        <button id="settingsButton" class="ghost-button">AI 配置</button>
+        <button id="settingsButton" class="ghost-button">系统设置</button>
       </header>
 
       <section id="messageList" class="messages" aria-live="polite">
@@ -55,11 +55,12 @@
   <div id="settingsDialog" class="modal-overlay" hidden>
     <form class="settings-dialog settings-form">
       <div class="settings-head">
-        <h2>AI 配置</h2>
+        <h2>系统设置</h2>
         <button id="closeSettings" class="icon-button" type="button" aria-label="关闭">×</button>
       </div>
       <div class="settings-tabs" role="tablist">
         <button class="settings-tab active" type="button" data-tab="model">模型配置</button>
+        <button class="settings-tab" type="button" data-tab="cloud">云存储配置</button>
         <button class="settings-tab" type="button" data-tab="prompts">提示词</button>
       </div>
       <div class="settings-tab-panel active" data-panel="model">
@@ -86,6 +87,47 @@
           <button id="testSettings" class="ghost-button" value="default">测试配置</button>
           <span id="settingsStatus" class="settings-status"></span>
           <button id="saveSettings" class="primary-button" value="default">保存</button>
+        </div>
+      </div>
+      <div class="settings-tab-panel" data-panel="cloud">
+        <label class="inline-check">
+          <input id="cloudEnabled" type="checkbox">
+          <span>启用云端图片签名访问</span>
+        </label>
+        <label>
+          <span>云服务商</span>
+          <select id="cloudProvider">
+            <option value="oss">阿里云 OSS</option>
+            <option value="cos">腾讯云 COS</option>
+          </select>
+        </label>
+        <label>
+          <span>AccessKey ID</span>
+          <input id="cloudAccessKeyId" placeholder="AccessKey ID">
+        </label>
+        <label>
+          <span>AccessKey Secret</span>
+          <input id="cloudAccessKeySecret" type="password" placeholder="AccessKey Secret">
+        </label>
+        <label>
+          <span>Bucket</span>
+          <input id="cloudBucket" placeholder="bucket-name">
+        </label>
+        <label>
+          <span>Region</span>
+          <input id="cloudRegion" placeholder="cn-hangzhou / ap-guangzhou">
+        </label>
+        <label>
+          <span>自定义 Endpoint（可选）</span>
+          <input id="cloudEndpoint" placeholder="https://bucket.oss-cn-xxx.aliyuncs.com">
+        </label>
+        <label>
+          <span>签名有效期（秒）</span>
+          <input id="cloudSignedUrlExpires" type="number" min="60" max="604800" placeholder="3600">
+        </label>
+        <div class="settings-actions">
+          <span id="cloudStatus" class="settings-status"></span>
+          <button id="saveCloudSettings" class="primary-button" value="default">保存云存储配置</button>
         </div>
       </div>
       <div class="settings-tab-panel" data-panel="prompts">
