@@ -282,7 +282,9 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3,
-.markdown-body h4 {
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
   margin: 24px 0 10px;
   line-height: 1.28;
   font-weight: 700;
@@ -291,6 +293,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .markdown-body h2 { font-size: 22px; }
 .markdown-body h3 { font-size: 18px; }
 .markdown-body h4 { font-size: 16px; }
+.markdown-body h5,
+.markdown-body h6 { font-size: 15px; }
 
 .markdown-body ul,
 .markdown-body ol {

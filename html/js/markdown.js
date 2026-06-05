@@ -113,7 +113,7 @@ function renderList(lines, startIndex, ordered, htmlByToken) {
   const tag = ordered ? 'ol' : 'ul';
   const items = [];
   let index = startIndex;
-  const pattern = ordered ? /^\s*\d+\.\s+/ : /^\s*[-*]\s+/;
+  const pattern = ordered ? /^\s*\d+[.)、]\s*/ : /^\s*[-*+]\s+/;
   while (index < lines.length && pattern.test(lines[index])) {
     items.push(lines[index].replace(pattern, ''));
     index += 1;
@@ -169,10 +169,11 @@ export function renderMarkdown(markdown, options = {}) {
       continue;
     }
 
-    if (/^#{1,4}\s+/.test(line)) {
+    const heading = line.match(/^\s{0,3}(#{1,6})\s*(.+?)\s*#*\s*$/);
+    if (heading) {
       flushParagraph();
-      const level = line.match(/^#+/)[0].length;
-      blocks.push(`<h${level}>${renderInline(line.replace(/^#{1,4}\s+/, ''), htmlByToken)}</h${level}>`);
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${renderInline(heading[2], htmlByToken)}</h${level}>`);
       index += 1;
       continue;
     }
@@ -188,7 +189,7 @@ export function renderMarkdown(markdown, options = {}) {
       continue;
     }
 
-    if (/^\s*[-*]\s+/.test(line)) {
+    if (/^\s*[-*+]\s+/.test(line)) {
       flushParagraph();
       const rendered = renderList(lines, index, false, htmlByToken);
       blocks.push(rendered.html);
@@ -196,7 +197,7 @@ export function renderMarkdown(markdown, options = {}) {
       continue;
     }
 
-    if (/^\s*\d+\.\s+/.test(line)) {
+    if (/^\s*\d+[.)、]\s*/.test(line)) {
       flushParagraph();
       const rendered = renderList(lines, index, true, htmlByToken);
       blocks.push(rendered.html);

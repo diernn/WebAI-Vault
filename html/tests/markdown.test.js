@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
+const { pathToFileURL } = require('url');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'markdown.js'), 'utf8');
 
@@ -37,6 +38,7 @@ assert(!chatSource.includes('<figcaption>'), '图片渲染不应展示尺寸、�
 const cssSource = fs.readFileSync(path.join(__dirname, '..', 'css', 'app.css'), 'utf8');
 assert(cssSource.includes('.message-media-gallery .media-card.primary'), '多图主图必须有独立样式');
 assert(cssSource.includes('.message-media-thumbs'), '多图缩略图列必须有独立样式');
+assert(cssSource.includes('.markdown-body h5') && cssSource.includes('.markdown-body h6'), 'Markdown h5/h6 也必须有标题样式');
 assert(cssSource.includes('.message-media-thumbs .media-card.active'), '当前主图对应缩略图必须有 active 状态');
 assert(cssSource.includes('--user-bubble-max-height'), '用户侧对话必须设置默认最大展示高度');
 assert(cssSource.includes('.message-row.user.collapsed .bubble'), '用户长消息默认必须折叠');
@@ -44,8 +46,21 @@ assert(cssSource.includes('.message-row.user.expanded .bubble'), '用户长消�
 assert(!cssSource.includes('aspect-ratio: 16 / 9'), '图片展示不能强制 16:9 裁切，应保留原始比例');
 assert(!cssSource.includes('object-fit: cover'), '图片和缩略图都不能裁切，必须按原始比例等比缩放');
 
+async function runRenderAssertions() {
+  const { renderMarkdown } = await import(pathToFileURL(path.join(__dirname, '..', 'js', 'markdown.js')).href);
+  assert(renderMarkdown('##1.目标别设太狠').includes('<h2>1.目标别设太狠</h2>'), '标题标记后没有空格时也必须渲染为 h2');
+  assert(renderMarkdown('  ### 细节').includes('<h3>细节</h3>'), '标题前有少量缩进时也必须渲染为 heading');
+  assert(renderMarkdown('+ 条目').includes('<ul><li>条目</li></ul>'), '+ 无序列表必须渲染为 ul');
+  assert(renderMarkdown('1、第一条').includes('<ol><li>第一条</li></ol>'), '中文顿号有序列表必须渲染为 ol');
+}
+
 const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 assert(serverSource.includes('contentReferences'), '服务端必须从 ChatGPT 消息 metadata.content_references 提取引用元数据');
 assert(serverSource.includes('extractMediaItems'), '服务端必须从 image_asset_pointer 提取生图资产元数据');
 
-console.log('markdown tests passed');
+runRenderAssertions()
+  .then(() => console.log('markdown tests passed'))
+  .catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
