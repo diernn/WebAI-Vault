@@ -10,6 +10,8 @@ const {
     mergeConversations,
     buildLocalizedLibraries,
     sendDataUrlAsset,
+    signCloudReadUrl,
+    normalizeSystemSettings,
 } = require('../server');
 
 const conversation = {
@@ -95,6 +97,52 @@ assert(
     imageMessages[0].media[0].url.includes('/api/export-asset?file=2026%2F06-01-chatgpt_personal_backup_more.handbag.4d_at_icloud.com-4.json'),
     '本地导出图片必须通过 /api/export-asset 暴露给前端'
 );
+
+const cloudImageConversation = JSON.parse(JSON.stringify(imageConversation));
+cloudImageConversation.mapping['tool-image'].message.content.parts[0].metadata.local_export = {
+    status: 'cloud_uploaded',
+    cloud_image_url: 'https://cdn.example.com/assets/images/generated.png',
+    asset_url: 'https://cdn.example.com/assets/images/generated.png',
+};
+const cloudImageMessages = extractConversationMessages(cloudImageConversation);
+assert.strictEqual(
+    cloudImageMessages[0].media[0].url,
+    'https://cdn.example.com/assets/images/generated.png',
+    '云端图片导出必须优先使用 cloud_image_url 渲染'
+);
+
+const ossSignedUrl = signCloudReadUrl(
+    'https://aimimo.oss-cn-wuhan-lr.aliyuncs.com/backup/ai/chatgpt-export/2026/assets/images/a.png',
+    normalizeSystemSettings({
+        cloudStorage: {
+            enabled: true,
+            provider: 'oss',
+            accessKeyId: 'test-ak',
+            accessKeySecret: 'test-sk',
+            bucket: 'aimimo',
+            region: 'cn-wuhan-lr',
+        },
+    }).cloudStorage
+);
+assert(ossSignedUrl.includes('OSSAccessKeyId=test-ak'), 'OSS 云端图片 URL 必须追加访问签名');
+assert(ossSignedUrl.includes('Expires='), 'OSS 云端图片 URL 必须包含过期时间');
+assert(ossSignedUrl.includes('Signature='), 'OSS 云端图片 URL 必须包含签名');
+
+const cosSignedUrl = signCloudReadUrl(
+    'https://bucket.cos.ap-guangzhou.myqcloud.com/backup/ai/chatgpt-export/a.png',
+    normalizeSystemSettings({
+        cloudStorage: {
+            enabled: true,
+            provider: 'cos',
+            accessKeyId: 'cos-ak',
+            accessKeySecret: 'cos-sk',
+            bucket: 'bucket',
+            region: 'ap-guangzhou',
+        },
+    }).cloudStorage
+);
+assert(cosSignedUrl.includes('q-ak=cos-ak'), 'COS 云端图片 URL 必须追加访问签名');
+assert(cosSignedUrl.includes('q-signature='), 'COS 云端图片 URL 必须包含签名');
 
 const updated = appendTurnToConversation(conversation, '继续', '可以继续。');
 const updatedMessages = extractConversationMessages(updated);
