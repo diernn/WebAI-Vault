@@ -33,6 +33,44 @@ export function initSettingsDialog() {
     endpoint: document.getElementById('cloudEndpoint'),
     signedUrlExpires: document.getElementById('cloudSignedUrlExpires'),
   };
+  let activeCloudProvider = 'oss';
+
+  function emptyCloudConfig() {
+    return {
+      enabled: false,
+      accessKeyId: '',
+      accessKeySecret: '',
+      bucket: '',
+      region: '',
+      endpoint: '',
+      signedUrlExpires: 3600,
+    };
+  }
+
+  function normalizeCloudStorage(storage = {}) {
+    const activeProvider = (storage.activeProvider || storage.provider) === 'cos' ? 'cos' : 'oss';
+    const configs = storage.configs || {};
+    const legacyProvider = storage.provider === 'cos' ? 'cos' : 'oss';
+    const legacyConfig = storage.accessKeyId || storage.accessKeySecret || storage.bucket
+      ? {
+        enabled: storage.enabled,
+        accessKeyId: storage.accessKeyId,
+        accessKeySecret: storage.accessKeySecret,
+        bucket: storage.bucket,
+        region: storage.region,
+        endpoint: storage.endpoint,
+        signedUrlExpires: storage.signedUrlExpires,
+      }
+      : null;
+    return {
+      provider: activeProvider,
+      activeProvider,
+      configs: {
+        oss: { ...emptyCloudConfig(), ...(configs.oss || (legacyProvider === 'oss' ? legacyConfig : null) || {}) },
+        cos: { ...emptyCloudConfig(), ...(configs.cos || (legacyProvider === 'cos' ? legacyConfig : null) || {}) },
+      },
+    };
+  }
 
   async function loadSystemSettings() {
     try {
@@ -48,9 +86,16 @@ export function initSettingsDialog() {
     Object.entries(fields).forEach(([key, input]) => {
       input.value = settings[key] ?? '';
     });
-    const cloud = settings.cloudStorage || {};
+    fillCloudProvider(normalizeCloudStorage(settings.cloudStorage));
+  }
+
+  function fillCloudProvider(storage, provider = storage.activeProvider) {
+    const normalized = normalizeCloudStorage(storage);
+    const selected = provider === 'cos' ? 'cos' : 'oss';
+    const cloud = normalized.configs[selected] || emptyCloudConfig();
+    activeCloudProvider = selected;
+    cloudFields.provider.value = selected;
     cloudFields.enabled.checked = !!cloud.enabled;
-    cloudFields.provider.value = cloud.provider === 'cos' ? 'cos' : 'oss';
     cloudFields.accessKeyId.value = cloud.accessKeyId || '';
     cloudFields.accessKeySecret.value = cloud.accessKeySecret || '';
     cloudFields.bucket.value = cloud.bucket || '';
@@ -68,10 +113,13 @@ export function initSettingsDialog() {
     };
   }
 
-  function readCloudSettings() {
-    return {
+  function readCloudSettings(provider = activeCloudProvider) {
+    const currentProvider = provider === 'cos' ? 'cos' : 'oss';
+    const storage = normalizeCloudStorage(loadSettings().cloudStorage);
+    storage.activeProvider = currentProvider;
+    storage.provider = currentProvider;
+    storage.configs[currentProvider] = {
       enabled: cloudFields.enabled.checked,
-      provider: cloudFields.provider.value === 'cos' ? 'cos' : 'oss',
       accessKeyId: cloudFields.accessKeyId.value.trim(),
       accessKeySecret: cloudFields.accessKeySecret.value.trim(),
       bucket: cloudFields.bucket.value.trim(),
@@ -79,6 +127,7 @@ export function initSettingsDialog() {
       endpoint: cloudFields.endpoint.value.trim(),
       signedUrlExpires: Math.max(60, Number(cloudFields.signedUrlExpires.value || 3600)),
     };
+    return storage;
   }
 
   async function persistSettings(partial) {
@@ -139,6 +188,17 @@ export function initSettingsDialog() {
     loadSelectedPrompt().catch(error => {
       promptStatus.textContent = `读取失败：${error.message}`;
     });
+  });
+
+  cloudFields.provider.addEventListener('change', () => {
+    const selected = cloudFields.provider.value === 'cos' ? 'cos' : 'oss';
+    const storage = readCloudSettings(activeCloudProvider);
+    storage.activeProvider = selected;
+    storage.provider = selected;
+    const nextSettings = { ...loadSettings(), cloudStorage: storage };
+    saveSettings(nextSettings);
+    fillCloudProvider(storage, selected);
+    cloudStatus.textContent = selected === 'cos' ? '已切换到腾讯云 COS 配置' : '已切换到阿里云 OSS 配置';
   });
 
   saveButton.addEventListener('click', async (event) => {

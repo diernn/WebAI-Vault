@@ -122,29 +122,65 @@ function cloneJson(value) {
 }
 
 function defaultSystemSettings() {
+    const cloudConfig = {
+        enabled: false,
+        accessKeyId: '',
+        accessKeySecret: '',
+        bucket: '',
+        region: '',
+        endpoint: '',
+        signedUrlExpires: 3600,
+    };
     return {
         responseMode: 'sse',
         baseUrl: 'https://api.openai.com/v1',
         apiKey: '',
         model: 'gpt-4o-mini',
         cloudStorage: {
-            enabled: false,
             provider: 'oss',
-            accessKeyId: '',
-            accessKeySecret: '',
-            bucket: '',
-            region: '',
-            endpoint: '',
-            signedUrlExpires: 3600,
+            activeProvider: 'oss',
+            configs: {
+                oss: { ...cloudConfig },
+                cos: { ...cloudConfig },
+            },
         },
+    };
+}
+
+function normalizeCloudStorageConfig(raw) {
+    const fallback = defaultSystemSettings().cloudStorage.configs.oss;
+    return {
+        ...fallback,
+        ...(raw || {}),
+        signedUrlExpires: Math.max(60, Math.min(7 * 24 * 3600, Number(raw?.signedUrlExpires || fallback.signedUrlExpires))),
     };
 }
 
 function normalizeSystemSettings(raw) {
     const fallback = defaultSystemSettings();
-    const cloud = { ...fallback.cloudStorage, ...(raw?.cloudStorage || {}) };
-    cloud.provider = cloud.provider === 'cos' ? 'cos' : 'oss';
-    cloud.signedUrlExpires = Math.max(60, Math.min(7 * 24 * 3600, Number(cloud.signedUrlExpires || 3600)));
+    const rawCloud = raw?.cloudStorage || {};
+    const activeProvider = (rawCloud.activeProvider || rawCloud.provider) === 'cos' ? 'cos' : 'oss';
+    const rawConfigs = rawCloud.configs || {};
+    const legacyProvider = rawCloud.provider === 'cos' ? 'cos' : 'oss';
+    const legacyConfig = rawCloud.accessKeyId || rawCloud.accessKeySecret || rawCloud.bucket
+        ? {
+            enabled: rawCloud.enabled,
+            accessKeyId: rawCloud.accessKeyId,
+            accessKeySecret: rawCloud.accessKeySecret,
+            bucket: rawCloud.bucket,
+            region: rawCloud.region,
+            endpoint: rawCloud.endpoint,
+            signedUrlExpires: rawCloud.signedUrlExpires,
+        }
+        : null;
+    const cloud = {
+        provider: activeProvider,
+        activeProvider,
+        configs: {
+            oss: normalizeCloudStorageConfig(rawConfigs.oss || (legacyProvider === 'oss' ? legacyConfig : null)),
+            cos: normalizeCloudStorageConfig(rawConfigs.cos || (legacyProvider === 'cos' ? legacyConfig : null)),
+        },
+    };
     return {
         ...fallback,
         ...(raw || {}),
@@ -180,12 +216,30 @@ function isCompleteCloudStorageConfig(cfg) {
     return !!(cfg?.enabled && cfg.accessKeyId && cfg.accessKeySecret && cfg.bucket);
 }
 
+function getActiveCloudStorageConfig(settings = readSystemSettings()) {
+    const storage = normalizeSystemSettings(settings).cloudStorage;
+    const provider = storage.activeProvider === 'cos' ? 'cos' : 'oss';
+    return { provider, ...storage.configs[provider] };
+}
+
 function getObjectKeyFromCloudUrl(urlValue) {
     try {
         const url = new URL(urlValue);
         return decodeURIComponent(url.pathname.replace(/^\/+/, ''));
     } catch (_) {
         return '';
+    }
+}
+
+function isCloudUrlForConfig(urlValue, cfg) {
+    try {
+        const url = new URL(urlValue);
+        const endpointHost = cfg.endpoint ? new URL(cfg.endpoint).host : '';
+        if (endpointHost && url.host === endpointHost) return true;
+        if (cfg.provider === 'cos') return url.host === `${cfg.bucket}.cos.${cfg.region}.myqcloud.com`;
+        return url.host === `${cfg.bucket}.oss-${cfg.region}.aliyuncs.com`;
+    } catch (_) {
+        return false;
     }
 }
 
@@ -222,8 +276,9 @@ function signCosReadUrl(cfg, urlValue, objectKey) {
 
 function signCloudReadUrl(urlValue, cloudConfig = null) {
     if (!/^https?:\/\//i.test(String(urlValue || ''))) return urlValue || '';
-    const cfg = cloudConfig || readSystemSettings().cloudStorage;
+    const cfg = cloudConfig || getActiveCloudStorageConfig();
     if (!isCompleteCloudStorageConfig(cfg)) return urlValue;
+    if (!isCloudUrlForConfig(urlValue, cfg)) return urlValue;
     const objectKey = getObjectKeyFromCloudUrl(urlValue);
     if (!objectKey) return urlValue;
     if (cfg.provider === 'cos') return signCosReadUrl(cfg, urlValue, objectKey);

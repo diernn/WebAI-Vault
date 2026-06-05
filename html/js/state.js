@@ -16,14 +16,28 @@ export function loadSettings() {
     apiKey: '',
     model: 'gpt-4o-mini',
     cloudStorage: {
-      enabled: false,
       provider: 'oss',
-      accessKeyId: '',
-      accessKeySecret: '',
-      bucket: '',
-      region: '',
-      endpoint: '',
-      signedUrlExpires: 3600,
+      activeProvider: 'oss',
+      configs: {
+        oss: {
+          enabled: false,
+          accessKeyId: '',
+          accessKeySecret: '',
+          bucket: '',
+          region: '',
+          endpoint: '',
+          signedUrlExpires: 3600,
+        },
+        cos: {
+          enabled: false,
+          accessKeyId: '',
+          accessKeySecret: '',
+          bucket: '',
+          region: '',
+          endpoint: '',
+          signedUrlExpires: 3600,
+        },
+      },
     },
   };
   try {
