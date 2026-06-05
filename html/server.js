@@ -557,6 +557,11 @@ function stripChatGptReferenceMarks(text) {
         .trim();
 }
 
+function isThoughtPlaceholderText(text) {
+    return /^Thought for\s+\d+\s*(?:ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(?:\s+\d+\s*(?:ms|s|sec|secs|second|seconds))?\s*[›>⌄⌃^]*$/i
+        .test(String(text || '').trim());
+}
+
 function extractConversationMessages(conversation) {
     const mapping = conversation?.mapping || {};
     const rootId = mapping['client-created-root'] ? 'client-created-root' : Object.keys(mapping).find(id => !mapping[id]?.parent);
@@ -577,7 +582,7 @@ function extractConversationMessages(conversation) {
         const displayRole = role === 'tool' && media.length ? 'assistant' : role;
         if ((displayRole === 'user' || displayRole === 'assistant') && !hidden) {
             const content = extractTextFromContent(message.content).trim();
-            if (content || media.length) {
+            if ((content || media.length) && !isThoughtPlaceholderText(content)) {
                 messages.push({
                     id: message.id || node.id,
                     role: displayRole,
