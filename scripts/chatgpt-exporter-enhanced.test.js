@@ -31,7 +31,7 @@ assert(
     source.includes('export completed') &&
     source.includes("downloadFile(blob, filename)") &&
     !source.includes('cloudUploadZip'),
-    '临时本页测试导出必须使用 JSZip 本地打包，不能走云端 ZIP 上传'
+    '当前对话 ZIP 导出必须使用本地 STORE ZIP 打包，不能走云端 ZIP 上传'
 );
 
 assert(
@@ -138,8 +138,19 @@ assert(
     source.includes('fetchChatGptJsonWithRetry') &&
     source.includes('for (let attempt = 1; attempt <= maxAttempts; attempt++)') &&
     source.includes('最后错误') &&
-    source.includes("if (!silent) alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);"),
+    source.includes("if (!silent) showExporterNotice(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`, 'error');"),
     'ChatGPT 列表和详情 API 必须对 Failed to fetch 做重试，自动静默备份失败时不能弹窗打断页面'
+);
+
+assert(
+    source.includes('function showExporterNotice') &&
+    source.includes('function showExporterConfirm') &&
+    source.includes('chatgpt-exporter-notice-host') &&
+    source.includes('chatgpt-exporter-confirm-overlay') &&
+    !/\balert\s*\(/.test(source) &&
+    !/\bconfirm\s*\(/.test(source) &&
+    !/\bprompt\s*\(/.test(source),
+    '所有用户提示必须使用现代化自定义通知/确认组件，不能使用浏览器原生 alert/confirm/prompt'
 );
 
 assert(
@@ -199,23 +210,29 @@ assert(
 
 assert(
     source.includes('startCurrentConversationCloudJsonTest') &&
-    source.includes('gpt-export-current-cloud-json-test-btn') &&
-    source.includes('测试云图 JSON') &&
-    source.includes('current_page_cloud_json_test') &&
+    source.includes('current-cloud-json-btn') &&
+    source.includes('云端图片版 JSON') &&
+    source.includes("source: 'manual_current_cloud_json'") &&
     source.includes('exportCurrentConversationCloudJson') &&
     source.includes('EXPORT_CURRENT_CONVERSATION_CLOUD_JSON') &&
     source.includes("status: 'cloud_uploaded'") &&
     source.includes('cloud_image_url: cloudUrl') &&
-    source.includes('addExportFile(exportEntries, generateUniqueFilename(convData), JSON.stringify(convData, null, 2));') &&
-    !source.includes('current_page_cloud_json_test\');\\n            markCloudBackupDone'),
-    '必须提供当前页云图 JSON 测试入口：图片上传云端，JSON 写回云端图片地址，本地包不内嵌图片且不写云备份历史'
+    source.includes('getExportBaseName') &&
+    source.includes('buildCloudObjectKey(cloudCfg, baseName, \'json\', Date.now())') &&
+    source.includes('addExportFile(exportEntries, `${baseName}.json`, JSON.stringify(convData, null, 2));') &&
+    source.includes('addExportFile(exportEntries, `${baseName}.md`, convertConversationToMarkdown(convData));') &&
+    !source.includes('gpt-export-current-cloud-json-test-btn') &&
+    !source.includes('测试云图 JSON') &&
+    !source.includes('current_page_cloud_json_test'),
+    '当前对话云图 JSON 必须迁移到导出弹窗：上传图片到云端、JSON 写回云端图片地址、命名沿用正式导出格式且不保留临时浮动测试按钮'
 );
 
 assert(
     source.includes('getCurrentConversationIdFromUrl') &&
     source.includes('select-current-btn') &&
-    source.includes('gpt-export-current-test-btn') &&
-    source.includes("source: 'current_page_test'") &&
+    source.includes('current-local-zip-btn') &&
+    source.includes('本地压缩版 ZIP') &&
+    source.includes("source: 'manual_current_zip'") &&
     source.includes('extractCurrentPageMessages') &&
     source.includes('collectCurrentPageDomAssets') &&
     source.includes('CURRENT_PAGE_DOM_ASSET_LIMIT') &&
@@ -225,8 +242,19 @@ assert(
     source.includes('a[href]') &&
     source.includes('startCurrentConversationExport') &&
     source.includes('exportCurrentConversation') &&
-    source.includes('EXPORT_CURRENT_CONVERSATION'),
-    '必须提供当前单个对话导出入口，便于在单个 ChatGPT 对话页面测试资源导出 MVP'
+    source.includes('EXPORT_CURRENT_CONVERSATION') &&
+    source.includes('getExportBaseName') &&
+    source.includes('buildCloudObjectKey(loadCloudConfig(), baseName, \'zip\', Date.now())') &&
+    !source.includes('gpt-export-current-test-btn') &&
+    !source.includes("source: 'current_page_test'"),
+    '当前单个对话 ZIP 必须迁移到导出弹窗，并使用正式导出命名格式，不保留临时浮动测试按钮'
+);
+
+assert(
+    source.includes("resourceMode: 'cloud'") &&
+    source.includes("resourceMode: 'none'") &&
+    source.includes('uploadConversationResourcesToCloud'),
+    '正式全量导出仍应沿用 JSON 包：云配置完整时上传附件/图片并写回 JSON，未配置云端时本地 JSON 不默认下载资源'
 );
 
 assert(

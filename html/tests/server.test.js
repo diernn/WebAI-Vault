@@ -49,6 +49,30 @@ const messages = extractConversationMessages(conversation);
 assert.deepStrictEqual(messages.map(item => item.role), ['user', 'assistant']);
 assert.strictEqual(messages[0].content, '你好');
 
+const thoughtConversation = {
+    title: '思考占位',
+    conversation_id: 'conv-thought',
+    mapping: {
+        root: { id: 'root', message: null, parent: null, children: ['assistant-thought'] },
+        'assistant-thought': {
+            id: 'assistant-thought',
+            parent: 'root',
+            children: [],
+            message: {
+                id: 'assistant-thought',
+                author: { role: 'assistant' },
+                content: { content_type: 'text', parts: ['Thought for 1m 50s'] },
+                create_time: 2,
+            },
+        },
+    },
+};
+assert.strictEqual(
+    extractConversationMessages(thoughtConversation).length,
+    0,
+    '不可见思考过程占位 Thought for... 不应在本地阅读器展示'
+);
+
 const imageConversation = {
     title: '生图会话',
     conversation_id: 'conv-image',
