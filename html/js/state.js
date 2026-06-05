@@ -1,4 +1,5 @@
 const SETTINGS_KEY = 'chatgpt-export-reader-settings';
+const READER_POSITION_KEY = 'chatgpt-export-reader-position';
 
 export const state = {
   exports: [],
@@ -49,4 +50,27 @@ export function loadSettings() {
 
 export function saveSettings(settings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+export function loadReaderPosition() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(READER_POSITION_KEY) || '{}');
+    return {
+      currentExport: saved.currentExport || '',
+      currentConversationPath: saved.currentConversationPath || '',
+      messageScrollTop: Number(saved.messageScrollTop || 0),
+      savedAt: saved.savedAt || '',
+    };
+  } catch (_) {
+    return { currentExport: '', currentConversationPath: '', messageScrollTop: 0, savedAt: '' };
+  }
+}
+
+export function saveReaderPosition(position) {
+  localStorage.setItem(READER_POSITION_KEY, JSON.stringify({
+    currentExport: position.currentExport || '',
+    currentConversationPath: position.currentConversationPath || '',
+    messageScrollTop: Math.max(0, Number(position.messageScrollTop || 0)),
+    savedAt: new Date().toISOString(),
+  }));
 }

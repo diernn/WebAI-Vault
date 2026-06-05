@@ -449,13 +449,13 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 .message-media-thumbs .media-card:hover,
 .message-media-thumbs .media-card:focus {
-  border-color: #0d0d0d;
+  border-color: #e0e0e0;
   outline: none;
 }
 
 .message-media-thumbs .media-card.active {
-  border-color: #0d0d0d;
-  box-shadow: 0 0 0 2px #0d0d0d;
+  border-color: #e0e0e0;
+  box-shadow: 0 0 0 1px #e0e0e0;
 }
 
 .message-media-thumbs .media-card img,

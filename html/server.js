@@ -558,8 +558,10 @@ function stripChatGptReferenceMarks(text) {
 }
 
 function isThoughtPlaceholderText(text) {
-    return /^Thought for\s+\d+\s*(?:ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(?:\s+\d+\s*(?:ms|s|sec|secs|second|seconds))?\s*[›>⌄⌃^]*$/i
-        .test(String(text || '').trim());
+    const value = String(text || '').trim();
+    const english = /^Thought for\s+\d+\s*(?:ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(?:\s+\d+\s*(?:ms|s|sec|secs|second|seconds))?\s*[›>⌄⌃^]*$/i;
+    const chinese = /^已思考\s*\d+\s*(?:毫秒|ms|秒|s|分钟|分|m|小时|时|h)(?:\s*\d+\s*(?:毫秒|ms|秒|s))?\s*[›>⌄⌃^]*$/i;
+    return english.test(value) || chinese.test(value);
 }
 
 function extractConversationMessages(conversation) {

@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { state } from './state.js';
+import { loadReaderPosition, saveReaderPosition, state } from './state.js';
 import { formatTime, toChatMessages } from './parser.js';
 import { initSettingsDialog } from './settings.js';
 import { renderMessages, sendCurrentMessage } from './chat.js';
@@ -14,6 +14,9 @@ const composerForm = document.getElementById('composerForm');
 const promptInput = document.getElementById('promptInput');
 const sendButton = document.getElementById('sendButton');
 const promptActions = document.getElementById('promptActions');
+const messageList = document.getElementById('messageList');
+let pendingReaderPosition = loadReaderPosition();
+let savePositionTimer = null;
 
 function setMeta(text) {
   metaEl.textContent = text;
@@ -47,21 +50,47 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function persistReaderPosition(overrides = {}) {
+  saveReaderPosition({
+    currentExport: state.currentExport,
+    currentConversationPath: state.currentConversationPath,
+    messageScrollTop: messageList.scrollTop,
+    ...overrides,
+  });
+}
+
+function scheduleReaderPositionSave() {
+  if (!state.currentExport) return;
+  if (savePositionTimer) clearTimeout(savePositionTimer);
+  savePositionTimer = setTimeout(() => {
+    persistReaderPosition();
+  }, 150);
+}
+
+function restoreReaderPosition(scrollTop) {
+  if (!Number.isFinite(Number(scrollTop))) return;
+  requestAnimationFrame(() => {
+    messageList.scrollTop = Math.max(0, Number(scrollTop || 0));
+  });
+}
+
 async function loadExports() {
   const result = await api.listExports();
   state.exports = result.files.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
   renderExportOptions();
-  if (state.exports[0]) {
-    state.currentExport = state.exports[0].id;
+  const savedExport = state.exports.find(item => item.id === pendingReaderPosition.currentExport);
+  const initialExport = savedExport || state.exports[0];
+  if (initialExport) {
+    state.currentExport = initialExport.id;
     exportSelect.value = state.currentExport;
-    await loadConversations(state.currentExport);
+    await loadConversations(state.currentExport, { restore: !!savedExport });
   } else {
     titleEl.textContent = '没有找到导出记录';
     setMeta('请先将云端 JSON 备份下载到 data/backup/ai/chatgpt-export。');
   }
 }
 
-async function loadConversations(fileId) {
+async function loadConversations(fileId, options = {}) {
   const exportFile = state.exports.find(item => item.id === fileId);
   setMeta(exportFile ? `正在读取 ${exportFile.name}` : '正在读取本地帐号库...');
   state.currentExport = fileId;
@@ -73,9 +102,18 @@ async function loadConversations(fileId) {
   titleEl.textContent = '选择一个历史记录';
   setMeta(exportFile ? `${exportFile.name} · ${state.conversations.length} 个会话` : `已读取 ${state.conversations.length} 个会话`);
   renderMessages([]);
+  const shouldRestoreConversation = options.restore && pendingReaderPosition.currentExport === fileId;
+  const savedConversation = shouldRestoreConversation
+    ? state.conversations.find(item => item.path === pendingReaderPosition.currentConversationPath)
+    : null;
+  if (savedConversation) {
+    await loadConversation(savedConversation.path, { restoreScrollTop: pendingReaderPosition.messageScrollTop });
+    return;
+  }
+  persistReaderPosition({ currentConversationPath: '', messageScrollTop: 0 });
 }
 
-async function loadConversation(path) {
+async function loadConversation(path, options = {}) {
   const result = await api.loadConversation(state.currentExport, path);
   state.currentConversationPath = path;
   state.currentConversation = result.conversation;
@@ -84,6 +122,11 @@ async function loadConversation(path) {
   setMeta(`${state.messages.length} 条消息 · ${formatTime(state.currentConversation.update_time || state.currentConversation.create_time)}`);
   renderConversationList();
   renderMessages(state.messages);
+  if (options.restoreScrollTop !== undefined) {
+    restoreReaderPosition(options.restoreScrollTop);
+  } else {
+    persistReaderPosition({ messageScrollTop: 0 });
+  }
 }
 
 async function loadPromptActions() {
@@ -93,13 +136,17 @@ async function loadPromptActions() {
   )).join('');
 }
 
-exportSelect.addEventListener('change', () => loadConversations(exportSelect.value));
+exportSelect.addEventListener('change', () => {
+  pendingReaderPosition = { currentExport: exportSelect.value, currentConversationPath: '', messageScrollTop: 0 };
+  loadConversations(exportSelect.value);
+});
 searchInput.addEventListener('input', renderConversationList);
 conversationList.addEventListener('click', (event) => {
   const button = event.target.closest('.conversation-item');
   if (!button) return;
   loadConversation(decodeURIComponent(button.dataset.path));
 });
+messageList.addEventListener('scroll', scheduleReaderPositionSave, { passive: true });
 
 promptActions.addEventListener('click', async (event) => {
   const button = event.target.closest('.prompt-action');
