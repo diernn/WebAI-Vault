@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         ChatGPT Universal Exporter (Cloud Upload)
-// @version      2.2.1
+// @version      2.2.2
 // @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
 // @author       huhu (cloud upload by Davis)
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
+// @require      https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -38,6 +39,9 @@
     const PAGE_LIMIT = 100;
     const CLOUD_BACKUP_HISTORY_KEY = 'cloudBackupHistory';
     const CLOUD_BACKUP_HISTORY_LIMIT = 100;
+    const CURRENT_PAGE_DOM_ASSET_LIMIT = 30;
+    const CURRENT_PAGE_MAX_ASSET_BYTES = 30 * 1024 * 1024;
+    const CURRENT_PAGE_EXPORT_DEBUG_PREFIX = '[ChatGPT Exporter][CurrentPageZip]';
     let accessToken = null;
     let capturedWorkspaceIds = new Set();
 
@@ -278,19 +282,69 @@
     }
 
     function getImageAssetParts(convData) {
+        return getConversationResourceParts(convData).filter(part => part.content_type === 'image_asset_pointer');
+    }
+
+    function getConversationResourceParts(convData) {
         const parts = [];
         Object.values(convData?.mapping || {}).forEach(node => {
-            const messageParts = node?.message?.content?.parts;
-            if (!Array.isArray(messageParts)) return;
-            messageParts.forEach(part => {
-                if (part?.content_type === 'image_asset_pointer' && part.asset_pointer) parts.push(part);
-            });
+            const message = node?.message;
+            const messageParts = message?.content?.parts;
+            if (Array.isArray(messageParts)) {
+                messageParts.forEach(part => {
+                    if (part?.content_type === 'image_asset_pointer' && part.asset_pointer) parts.push(part);
+                    if (part?.file_id || part?.asset_pointer || part?.download_url || part?.url) parts.push(part);
+                });
+            }
+            const attachments = message?.metadata?.attachments || message?.metadata?.files || [];
+            if (Array.isArray(attachments)) {
+                attachments.forEach(attachment => {
+                    if (!attachment || typeof attachment !== 'object') return;
+                    if (attachment.file_id || attachment.id || attachment.asset_pointer || attachment.download_url || attachment.url) {
+                        attachment.__local_export_attachment = true;
+                        parts.push(attachment);
+                    }
+                });
+            }
         });
-        return parts;
+        return Array.from(new Set(parts));
     }
 
     function getAssetFileId(assetPointer) {
         return String(assetPointer || '').replace(/^sediment:\/\//, '').replace(/^file-service:\/\//, '');
+    }
+
+    function getResourceFileId(part) {
+        return getAssetFileId(part.asset_pointer || part.file_id || part.fileId || part.id || part.file?.id || '');
+    }
+
+    function getResourceOriginalName(part, fallback) {
+        return sanitizeFilename(part.name || part.filename || part.file_name || part.fileName || part.title || fallback || 'asset');
+    }
+
+    function getResourceMimeType(part, blob) {
+        return part.mime_type || part.mimeType || part.content_type_mime || blob?.type || 'application/octet-stream';
+    }
+
+    function getExtensionFromMime(mimeType) {
+        const map = {
+            'image/png': 'png',
+            'image/jpeg': 'jpg',
+            'image/webp': 'webp',
+            'image/gif': 'gif',
+            'application/pdf': 'pdf',
+            'text/plain': 'txt',
+            'text/csv': 'csv',
+            'application/json': 'json',
+            'application/zip': 'zip',
+        };
+        return map[String(mimeType || '').toLowerCase()] || '';
+    }
+
+    function getResourceExtension(part, mimeType) {
+        const name = getResourceOriginalName(part, '');
+        const match = name.match(/\.([a-z0-9]{1,10})$/i);
+        return (match?.[1] || getExtensionFromMime(mimeType) || 'bin').toLowerCase();
     }
 
     function normalizeChatGptUrl(url) {
@@ -298,12 +352,17 @@
         return new URL(url, location.origin).href;
     }
 
-    function getImageAssetCandidateUrls(part) {
-        const fileId = getAssetFileId(part.asset_pointer);
+    function getResourceCandidateUrls(part) {
+        const fileId = getResourceFileId(part);
         const conversationId = part.__conversation_id || '';
         return [
+            part.download_url,
+            part.downloadUrl,
+            part.url,
             part.metadata?.asset_pointer_link,
             part.metadata?.watermarked_asset_pointer,
+            part.metadata?.download_url,
+            part.metadata?.downloadUrl,
             fileId && conversationId ? `/backend-api/conversation/${encodeURIComponent(conversationId)}/interpreter/download?file_id=${encodeURIComponent(fileId)}` : '',
             fileId && conversationId ? `/backend-api/conversation/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}/download` : '',
             fileId && conversationId ? `/backend-api/files/${encodeURIComponent(fileId)}/download?conversation_id=${encodeURIComponent(conversationId)}` : '',
@@ -313,6 +372,10 @@
             fileId ? `/backend-api/files/${encodeURIComponent(fileId)}/content` : '',
             fileId ? `/api/files/${encodeURIComponent(fileId)}/download` : '',
         ].map(normalizeChatGptUrl).filter(Boolean);
+    }
+
+    function getImageAssetCandidateUrls(part) {
+        return getResourceCandidateUrls(part);
     }
 
     function gmGetBlob(url, headers = {}) {
@@ -336,6 +399,40 @@
         });
     }
 
+    async function parseBlobJson(blob) {
+        try {
+            return JSON.parse(await blob.text());
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function getFilenameFromUrl(url) {
+        try {
+            const parsed = new URL(url, location.origin);
+            const fn = parsed.searchParams.get('fn');
+            if (fn) return sanitizeFilename(fn);
+            const name = parsed.pathname.split('/').filter(Boolean).pop() || '';
+            return sanitizeFilename(decodeURIComponent(name));
+        } catch (_) {
+            return '';
+        }
+    }
+
+    async function unwrapChatGptDownloadBlob(result, headers, depth = 0) {
+        if (!result?.blob || depth > 2) return result;
+        const json = await parseBlobJson(result.blob);
+        const downloadUrl = json?.download_url || json?.downloadUrl || json?.url;
+        if (!downloadUrl || json?.status === 'error') return result;
+        const follow = await gmGetBlob(normalizeChatGptUrl(downloadUrl), headers);
+        if (!follow.ok) return result;
+        follow.fileName = json.file_name || json.filename || getFilenameFromUrl(downloadUrl);
+        follow.mimeType = json.mime_type || follow.blob?.type || '';
+        follow.fileSizeBytes = json.file_size_bytes || follow.blob?.size || 0;
+        follow.metadataSourceUrl = result.url;
+        return unwrapChatGptDownloadBlob(follow, headers, depth + 1);
+    }
+
     function blobToDataUrl(blob) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -343,6 +440,21 @@
             reader.onerror = () => reject(reader.error || new Error('图片读取失败'));
             reader.readAsDataURL(blob);
         });
+    }
+
+    function dataUrlToBlob(dataUrl) {
+        const match = String(dataUrl || '').match(/^data:([^;,]+)?(;base64)?,(.*)$/);
+        if (!match) throw new Error('data URL 格式无效');
+        const mimeType = match[1] || 'application/octet-stream';
+        const body = match[2] ? atob(match[3]) : decodeURIComponent(match[3]);
+        const bytes = new Uint8Array(body.length);
+        for (let i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i);
+        return new Blob([bytes], { type: mimeType });
+    }
+
+    async function sha256BlobHex(blob) {
+        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
     }
 
     function dataUrlToPngBlob(dataUrl) {
@@ -370,23 +482,39 @@
 
     function buildCloudImageObjectKey(jsonObjectKey, assetPath) {
         const baseDir = jsonObjectKey.replace(/\/[^/]*$/, '');
-        return `${baseDir}/${assetPath.replace(/\.data-url\.txt$/i, '.png')}`;
+        return `${baseDir}/${assetPath.replace(/\.[a-z0-9]+\.data-url\.txt$/i, '.png')}`;
     }
 
-    async function fetchImageAssetDataUrl(part, workspaceId) {
+    function buildCloudResourceObjectKey(jsonObjectKey, kind, hash, name, mimeType) {
+        const baseDir = jsonObjectKey.replace(/\/[^/]*$/, '');
+        const folder = kind === 'image' ? 'assets/images' : 'assets/files';
+        const extension = getResourceExtension({ filename: name }, mimeType);
+        const cleanName = sanitizeNamePart(name || `${kind}.${extension}`) || `${kind}.${extension}`;
+        const withoutExt = cleanName.replace(/\.[a-z0-9]{1,10}$/i, '');
+        return `${baseDir}/${folder}/${hash.slice(0, 12)}-${withoutExt}.${extension}`;
+    }
+
+    async function fetchResourceBlob(part, workspaceId) {
         const headers = {};
         if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
         if (workspaceId) headers['ChatGPT-Account-Id'] = workspaceId;
         const errors = [];
-        for (const url of getImageAssetCandidateUrls(part)) {
+        for (const url of getResourceCandidateUrls(part)) {
             const result = await gmGetBlob(url, headers);
             if (!result.ok) {
                 errors.push({ url, status: result.status, message: String(result.message || '').slice(0, 240) });
                 continue;
             }
-            const dataUrl = await blobToDataUrl(result.blob);
-            if (dataUrl.startsWith('data:image/')) return { dataUrl, sourceUrl: result.url };
-            errors.push({ url, status: result.status, message: '响应不是图片 data-url' });
+            const unwrapped = await unwrapChatGptDownloadBlob(result, headers);
+            if (unwrapped.blob?.size > 0) return {
+                blob: unwrapped.blob,
+                sourceUrl: unwrapped.url,
+                metadataSourceUrl: unwrapped.metadataSourceUrl || '',
+                fileName: unwrapped.fileName || '',
+                mimeType: unwrapped.mimeType || '',
+                fileSizeBytes: unwrapped.fileSizeBytes || unwrapped.blob.size,
+            };
+            errors.push({ url, status: result.status, message: '响应为空文件' });
         }
         part.metadata = part.metadata || {};
         part.metadata.local_export = part.metadata.local_export || {};
@@ -394,30 +522,61 @@
         return null;
     }
 
-    async function hydrateConversationImageAssets(convData, exportEntries, basePath, workspaceId, options = {}) {
-        const imageParts = getImageAssetParts(convData);
-        if (!imageParts.length) return;
+    async function fetchImageAssetDataUrl(part, workspaceId) {
+        const fetched = await fetchResourceBlob(part, workspaceId);
+        if (!fetched) return null;
+        const dataUrl = await blobToDataUrl(fetched.blob);
+        if (dataUrl.startsWith('data:image/')) return { dataUrl, sourceUrl: fetched.sourceUrl };
+        part.metadata = part.metadata || {};
+        part.metadata.local_export = part.metadata.local_export || {};
+        part.metadata.local_export.fetch_errors = [{ url: fetched.sourceUrl, status: 200, message: '响应不是图片 data-url' }];
+        return null;
+    }
+
+    async function hydrateConversationResourceAssets(convData, exportEntries, basePath, workspaceId, options = {}) {
+        const resourceParts = getConversationResourceParts(convData);
+        if (!resourceParts.length) return;
         const convId = sanitizeNamePart(convData.conversation_id || 'conversation');
-        for (let index = 0; index < imageParts.length; index++) {
-            const part = imageParts[index];
+        const assetHashIndex = options.assetHashIndex || new Map();
+        for (let index = 0; index < resourceParts.length; index++) {
+            const part = resourceParts[index];
             part.__conversation_id = convData.conversation_id || '';
-            const fileId = sanitizeNamePart(getAssetFileId(part.asset_pointer) || `image-${index + 1}`);
-            const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
-            const assetPath = `${cleanBasePath}assets/${convId}/${String(index + 1).padStart(2, '0')}-${fileId}.data-url.txt`;
             part.metadata = part.metadata || {};
             part.metadata.local_export = {
                 exported_at: new Date().toISOString(),
                 status: 'pointer_only',
             };
             try {
-                const fetched = await fetchImageAssetDataUrl(part, workspaceId);
+                const fetched = await fetchResourceBlob(part, workspaceId);
                 if (!fetched) continue;
-                const dataUrl = fetched.dataUrl;
+                const hash = await sha256BlobHex(fetched.blob);
+                const cached = assetHashIndex.get(hash);
+                if (cached) {
+                    part.metadata.local_export = Object.assign({}, cached, {
+                        exported_at: new Date().toISOString(),
+                        status: 'deduped_by_hash',
+                        duplicate_of: cached.asset_path,
+                    });
+                    continue;
+                }
+                const mimeType = fetched.mimeType || getResourceMimeType(part, fetched.blob);
+                const extension = getResourceExtension(part, mimeType);
+                const originalName = getResourceOriginalName(Object.assign({}, part, { filename: fetched.fileName || part.filename }), `asset-${index + 1}`);
+                const fileId = sanitizeNamePart(getResourceFileId(part) || originalName);
+                const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
+                const assetPath = `${cleanBasePath}assets/${convId}/${hash.slice(0, 12)}-${fileId}.${extension}.data-url.txt`;
+                const dataUrl = await blobToDataUrl(fetched.blob);
                 addExportFile(exportEntries, assetPath, dataUrl);
                 part.metadata.local_export.asset_path = assetPath;
+                part.metadata.local_export.asset_url = assetPath;
                 part.metadata.local_export.status = 'embedded_data_url';
                 part.metadata.local_export.source_url = fetched.sourceUrl;
-                part.metadata.local_export.bytes = dataUrl.length;
+                part.metadata.local_export.hash = hash;
+                part.metadata.local_export.hash_algorithm = 'sha256';
+                part.metadata.local_export.mime_type = mimeType;
+                part.metadata.local_export.original_name = originalName;
+                part.metadata.local_export.bytes = fetched.blob.size;
+                assetHashIndex.set(hash, Object.assign({}, part.metadata.local_export));
                 if (options.cloudObjectKey && options.cloudCfg) {
                     part.metadata.local_export.cloud_image_object_key = buildCloudImageObjectKey(options.cloudObjectKey, assetPath);
                     part.metadata.local_export.cloud_image_url = buildCloudPublicUrl(options.cloudCfg, part.metadata.local_export.cloud_image_object_key);
@@ -431,6 +590,10 @@
         }
     }
 
+    async function hydrateConversationImageAssets(convData, exportEntries, basePath, workspaceId, options = {}) {
+        return hydrateConversationResourceAssets(convData, exportEntries, basePath, workspaceId, options);
+    }
+
     async function uploadCloudImageAssets(cfg, jsonObjectKey, exportEntries) {
         const assets = exportEntries.filter(entry => entry.path?.endsWith('.data-url.txt') && String(entry.content || '').startsWith('data:image/'));
         const uploaded = [];
@@ -439,6 +602,82 @@
             const result = await cloudUpload(cfg, objectKey, await dataUrlToPngBlob(asset.content), 'image/png');
             if (result.ok) uploaded.push({ path: asset.path, objectKey, url: buildCloudPublicUrl(cfg, objectKey) });
             else console.warn('[ChatGPT Exporter] 图片云端上传失败:', objectKey, result.message);
+        }
+        return uploaded;
+    }
+
+    async function uploadConversationResourcesToCloud(convData, cfg, jsonObjectKey, workspaceId, options = {}) {
+        const resourceParts = getConversationResourceParts(convData);
+        const assetHashIndex = options.assetHashIndex || new Map();
+        const uploaded = [];
+        const debug = options.debug || createCurrentPageExportDebug(false);
+        debug.log('cloud resource parts discovered', { count: resourceParts.length, jsonObjectKey });
+
+        for (let index = 0; index < resourceParts.length; index++) {
+            const part = resourceParts[index];
+            if (options.onProgress) options.onProgress(index + 1, resourceParts.length);
+            part.__conversation_id = convData.conversation_id || '';
+            part.metadata = part.metadata || {};
+            part.metadata.local_export = {
+                exported_at: new Date().toISOString(),
+                status: 'pointer_only',
+            };
+            try {
+                debug.log('cloud resource download start', {
+                    index: index + 1,
+                    total: resourceParts.length,
+                    fileId: getResourceFileId(part),
+                    contentType: part.content_type || '',
+                });
+                const fetched = await fetchResourceBlob(part, workspaceId);
+                if (!fetched) continue;
+                const mimeType = fetched.mimeType || getResourceMimeType(part, fetched.blob);
+                const isImage = String(mimeType).startsWith('image/') || part.content_type === 'image_asset_pointer';
+                if (!isImage) {
+                    part.metadata.local_export.status = 'skipped_non_image';
+                    part.metadata.local_export.mime_type = mimeType;
+                    continue;
+                }
+                const hash = await sha256BlobHex(fetched.blob);
+                const cached = assetHashIndex.get(hash);
+                if (cached) {
+                    part.metadata.local_export = Object.assign({}, cached, {
+                        exported_at: new Date().toISOString(),
+                        status: 'deduped_by_hash',
+                        duplicate_of: cached.cloud_image_object_key,
+                    });
+                    uploaded.push(Object.assign({ source: 'conversation-api' }, part.metadata.local_export));
+                    continue;
+                }
+                const originalName = fetched.fileName || getResourceOriginalName(part, `image-${index + 1}`);
+                const objectKey = buildCloudResourceObjectKey(jsonObjectKey, 'image', hash, originalName, mimeType);
+                const result = await cloudUpload(cfg, objectKey, fetched.blob, mimeType || 'application/octet-stream');
+                if (!result.ok) throw new Error(result.message || `云端上传失败 (${result.status})`);
+                const cloudUrl = buildCloudPublicUrl(cfg, objectKey);
+                part.metadata.local_export = {
+                    exported_at: new Date().toISOString(),
+                    status: 'cloud_uploaded',
+                    source_url: fetched.sourceUrl,
+                    hash,
+                    hash_algorithm: 'sha256',
+                    mime_type: mimeType,
+                    original_name: originalName,
+                    bytes: fetched.blob.size,
+                    cloud_image_object_key: objectKey,
+                    cloud_image_url: cloudUrl,
+                    asset_url: cloudUrl,
+                };
+                assetHashIndex.set(hash, Object.assign({}, part.metadata.local_export));
+                uploaded.push(Object.assign({ source: 'conversation-api' }, part.metadata.local_export));
+                debug.log('cloud resource uploaded', { index: index + 1, objectKey, cloudUrl, bytes: fetched.blob.size, mimeType });
+            } catch (err) {
+                part.metadata.local_export.status = 'cloud_upload_failed';
+                part.metadata.local_export.error = err.message || String(err);
+                uploaded.push(Object.assign({ source: 'conversation-api' }, part.metadata.local_export));
+                debug.error('cloud resource failed', { index: index + 1, error: err.message || String(err), fileId: getResourceFileId(part) });
+            } finally {
+                delete part.__conversation_id;
+            }
         }
         return uploaded;
     }
@@ -456,6 +695,373 @@
             } catch (_) {}
         });
         return { found, embedded };
+    }
+
+    function getCurrentConversationIdFromUrl() {
+        const match = location.pathname.match(/\/c\/([a-z0-9-]+)/i);
+        return match?.[1] || '';
+    }
+
+    function sanitizeHtmlString(html) {
+        const template = document.createElement('template');
+        template.innerHTML = String(html || '');
+        template.content.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(node => node.remove());
+        template.content.querySelectorAll('*').forEach(node => {
+            Array.from(node.attributes).forEach(attr => {
+                const name = attr.name.toLowerCase();
+                const value = attr.value || '';
+                if (name.startsWith('on')) node.removeAttribute(attr.name);
+                if ((name === 'href' || name === 'src') && /^\s*javascript:/i.test(value)) node.removeAttribute(attr.name);
+            });
+        });
+        return template.innerHTML;
+    }
+
+    function getCurrentPageMessageNodes() {
+        const nodes = Array.from(document.querySelectorAll('[data-message-author-role]'));
+        if (nodes.length) return nodes;
+        return Array.from(document.querySelectorAll('main article')).filter(node => node.innerText?.trim());
+    }
+
+    function extractCurrentPageMessages() {
+        return getCurrentPageMessageNodes().map((node, index) => ({
+            index,
+            role: node.getAttribute('data-message-author-role') || node.getAttribute('data-testid') || 'unknown',
+            text: (node.innerText || '').trim(),
+            html: sanitizeHtmlString(node.innerHTML || ''),
+        })).filter(item => item.text || item.html);
+    }
+
+    function extractCssUrls(value) {
+        const urls = [];
+        const text = String(value || '');
+        const re = /url\((['"]?)(.*?)\1\)/g;
+        let match;
+        while ((match = re.exec(text))) {
+            if (match[2]) urls.push(match[2]);
+        }
+        return urls;
+    }
+
+    function isLikelyImageUrl(url) {
+        const value = String(url || '').split('?')[0].toLowerCase();
+        return value.startsWith('data:image/') ||
+            value.startsWith('blob:') ||
+            /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(value) ||
+            /\/(image|img|content|download)\b/i.test(String(url || ''));
+    }
+
+    function isLikelyFileUrl(url) {
+        const value = String(url || '').split('?')[0].toLowerCase();
+        return /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|rar|7z|json)$/i.test(value) ||
+            /\/(download|content|files?)\b/i.test(String(url || ''));
+    }
+
+    function collectCurrentPageDomAssets(options = {}) {
+        const assets = [];
+        const seen = new Set();
+        const pushAsset = (asset) => {
+            const key = asset.canvas ? `canvas:${assets.length}` : `${asset.kind}:${asset.url}`;
+            if (!asset.canvas && seen.has(key)) return;
+            if (!asset.canvas) seen.add(key);
+            if (assets.length < CURRENT_PAGE_DOM_ASSET_LIMIT) assets.push(asset);
+        };
+        const scopes = getCurrentPageMessageNodes();
+        if (!scopes.length) scopes.push(document.querySelector('main') || document.body);
+        scopes.forEach(scope => {
+            scope.querySelectorAll('img[src]').forEach((node, index) => {
+                pushAsset({ kind: 'image', sourceType: 'img', url: node.currentSrc || node.src, name: node.alt || `image-${index + 1}` });
+            });
+            scope.querySelectorAll('canvas').forEach((canvas, index) => {
+                pushAsset({ kind: 'image', sourceType: 'canvas', canvas, name: `canvas-${index + 1}.png` });
+            });
+            scope.querySelectorAll('a[href]').forEach((node, index) => {
+                const href = node.href || node.getAttribute('href') || '';
+                if (!href || href.startsWith('javascript:') || href.startsWith('#')) return;
+                const kind = isLikelyImageUrl(href) ? 'image' : (isLikelyFileUrl(href) ? 'file' : '');
+                if (!kind) return;
+                pushAsset({ kind, sourceType: 'a[href]', url: href, name: node.download || node.textContent?.trim() || `file-${index + 1}` });
+            });
+            if (options.includeBackgroundImages === true) {
+                Array.from(scope.querySelectorAll('[style*="background"], [class]')).slice(0, 80).forEach((node, index) => {
+                    extractCssUrls(getComputedStyle(node).backgroundImage).forEach((url, bgIndex) => {
+                        pushAsset({ kind: 'image', sourceType: 'background-image', url, name: `background-${index + 1}-${bgIndex + 1}` });
+                    });
+                });
+            }
+        });
+        return assets;
+    }
+
+    function getZipAssetPath(kind, hash, name, mimeType) {
+        const folder = kind === 'image' ? 'assets/images' : 'assets/files';
+        const extension = getResourceExtension({ filename: name }, mimeType);
+        const cleanName = sanitizeNamePart(name || `${kind}.${extension}`) || `${kind}.${extension}`;
+        const withoutExt = cleanName.replace(/\.[a-z0-9]{1,10}$/i, '');
+        return `${folder}/${hash.slice(0, 12)}-${withoutExt}.${extension}`;
+    }
+
+    async function fetchUrlAsBlob(url) {
+        if (String(url || '').startsWith('data:')) return { blob: dataUrlToBlob(url), sourceUrl: url };
+        if (String(url || '').startsWith('blob:')) {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`blob URL 读取失败 (${response.status})`);
+            return { blob: await response.blob(), sourceUrl: url };
+        }
+        const result = await gmGetBlob(normalizeChatGptUrl(url), accessToken ? { Authorization: `Bearer ${accessToken}` } : {});
+        if (!result.ok) throw new Error(result.message || `下载失败 (${result.status})`);
+        const unwrapped = await unwrapChatGptDownloadBlob(result, accessToken ? { Authorization: `Bearer ${accessToken}` } : {});
+        return { blob: unwrapped.blob, sourceUrl: unwrapped.url, fileName: unwrapped.fileName || getFilenameFromUrl(url), mimeType: unwrapped.mimeType || unwrapped.blob?.type || '' };
+    }
+
+    function canvasToPngBlob(canvas) {
+        return new Promise((resolve, reject) => {
+            try {
+                canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('canvas 导出为空')), 'image/png');
+            } catch (err) {
+                reject(err);
+            }
+        });
+    }
+
+    async function addBlobToZip(zip, assetIndex, kind, blob, name, sourceUrl, mimeType = '') {
+        if (!blob?.size) return null;
+        if (blob.size > CURRENT_PAGE_MAX_ASSET_BYTES) {
+            return { status: 'skipped_too_large', kind, source_url: sourceUrl || '', bytes: blob.size, mime_type: mimeType || blob.type || '' };
+        }
+        const hash = await sha256BlobHex(blob);
+        const cached = assetIndex.get(hash);
+        if (cached) return Object.assign({}, cached, { status: 'deduped_by_hash' });
+        const finalMimeType = mimeType || blob.type || 'application/octet-stream';
+        const path = getZipAssetPath(kind, hash, name, finalMimeType);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        zip.file(path, bytes, { binary: true, compression: 'STORE' });
+        if (Array.isArray(zip.__rawEntries)) zip.__rawEntries.push({ path, bytes });
+        const record = { status: 'downloaded', kind, path, source_url: sourceUrl || '', hash, hash_algorithm: 'sha256', bytes: blob.size, mime_type: finalMimeType, original_name: name || '' };
+        assetIndex.set(hash, record);
+        return record;
+    }
+
+    function makeCrc32Table() {
+        const table = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+            table[i] = c >>> 0;
+        }
+        return table;
+    }
+
+    const CRC32_TABLE = makeCrc32Table();
+
+    function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+        return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    function getDosDateTime(date = new Date()) {
+        const year = Math.max(1980, date.getFullYear());
+        const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+        const dosDate = ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+        return { dosTime, dosDate };
+    }
+
+    function writeU16(view, offset, value) {
+        view.setUint16(offset, value, true);
+    }
+
+    function writeU32(view, offset, value) {
+        view.setUint32(offset, value >>> 0, true);
+    }
+
+    function normalizeRawZipEntries(entries) {
+        const encoder = new TextEncoder();
+        const unique = new Map();
+        entries.forEach(entry => {
+            if (!entry?.path || !entry.bytes) return;
+            const cleanPath = String(entry.path).replace(/^\/+/, '');
+            if (!cleanPath || cleanPath.endsWith('/')) return;
+            const bytes = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes);
+            unique.set(cleanPath, { path: cleanPath, nameBytes: encoder.encode(cleanPath), bytes });
+        });
+        return Array.from(unique.values());
+    }
+
+    function buildStoreZipBlob(entries) {
+        const normalized = normalizeRawZipEntries(entries);
+        const { dosTime, dosDate } = getDosDateTime();
+        const localParts = [];
+        const centralParts = [];
+        let offset = 0;
+        normalized.forEach(entry => {
+            const crc = crc32(entry.bytes);
+            const local = new Uint8Array(30 + entry.nameBytes.length);
+            const lv = new DataView(local.buffer);
+            writeU32(lv, 0, 0x04034b50);
+            writeU16(lv, 4, 20);
+            writeU16(lv, 6, 0x0800);
+            writeU16(lv, 8, 0);
+            writeU16(lv, 10, dosTime);
+            writeU16(lv, 12, dosDate);
+            writeU32(lv, 14, crc);
+            writeU32(lv, 18, entry.bytes.length);
+            writeU32(lv, 22, entry.bytes.length);
+            writeU16(lv, 26, entry.nameBytes.length);
+            writeU16(lv, 28, 0);
+            local.set(entry.nameBytes, 30);
+            localParts.push(local, entry.bytes);
+
+            const central = new Uint8Array(46 + entry.nameBytes.length);
+            const cv = new DataView(central.buffer);
+            writeU32(cv, 0, 0x02014b50);
+            writeU16(cv, 4, 20);
+            writeU16(cv, 6, 20);
+            writeU16(cv, 8, 0x0800);
+            writeU16(cv, 10, 0);
+            writeU16(cv, 12, dosTime);
+            writeU16(cv, 14, dosDate);
+            writeU32(cv, 16, crc);
+            writeU32(cv, 20, entry.bytes.length);
+            writeU32(cv, 24, entry.bytes.length);
+            writeU16(cv, 28, entry.nameBytes.length);
+            writeU16(cv, 30, 0);
+            writeU16(cv, 32, 0);
+            writeU16(cv, 34, 0);
+            writeU16(cv, 36, 0);
+            writeU32(cv, 38, 0);
+            writeU32(cv, 42, offset);
+            central.set(entry.nameBytes, 46);
+            centralParts.push(central);
+
+            offset += local.length + entry.bytes.length;
+        });
+        const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+        const eocd = new Uint8Array(22);
+        const ev = new DataView(eocd.buffer);
+        writeU32(ev, 0, 0x06054b50);
+        writeU16(ev, 4, 0);
+        writeU16(ev, 6, 0);
+        writeU16(ev, 8, normalized.length);
+        writeU16(ev, 10, normalized.length);
+        writeU32(ev, 12, centralSize);
+        writeU32(ev, 16, offset);
+        writeU16(ev, 20, 0);
+        return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    }
+
+    function addRawTextZipEntry(zip, path, content) {
+        const bytes = new TextEncoder().encode(String(content || ''));
+        zip.file(path, bytes, { binary: true, compression: 'STORE' });
+        if (Array.isArray(zip.__rawEntries)) zip.__rawEntries.push({ path, bytes });
+    }
+
+    async function addConversationResourcesToZip(zip, convData, workspaceId, assetIndex, onProgress = null, debug = createCurrentPageExportDebug(false)) {
+        const resources = [];
+        const parts = getConversationResourceParts(convData);
+        debug.log('conversation resource parts discovered', { count: parts.length });
+        for (let index = 0; index < parts.length; index++) {
+            if (onProgress) onProgress(index + 1, parts.length);
+            const part = parts[index];
+            part.__conversation_id = convData.conversation_id || '';
+            part.metadata = part.metadata || {};
+            try {
+                debug.log('conversation resource download start', {
+                    index: index + 1,
+                    total: parts.length,
+                    contentType: part.content_type || '',
+                    fileId: getResourceFileId(part),
+                    assetPointer: part.asset_pointer || '',
+                });
+                const fetched = await fetchResourceBlob(part, workspaceId);
+                if (!fetched) {
+                    part.metadata.local_export = { status: 'pointer_only' };
+                    debug.warn('conversation resource pointer only', { index: index + 1, fileId: getResourceFileId(part) });
+                    continue;
+                }
+                const mimeType = fetched.mimeType || getResourceMimeType(part, fetched.blob);
+                const kind = String(mimeType).startsWith('image/') || part.content_type === 'image_asset_pointer' ? 'image' : 'file';
+                const name = fetched.fileName || getResourceOriginalName(part, `asset-${index + 1}`);
+                const record = await addBlobToZip(zip, assetIndex, kind, fetched.blob, name, fetched.sourceUrl, mimeType);
+                part.metadata.local_export = Object.assign({ exported_at: new Date().toISOString() }, record || { status: 'fetch_failed' });
+                resources.push(Object.assign({ source: 'conversation-api' }, part.metadata.local_export));
+                debug.log('conversation resource added', {
+                    index: index + 1,
+                    status: part.metadata.local_export.status,
+                    kind,
+                    path: part.metadata.local_export.path || '',
+                    bytes: fetched.blob.size,
+                    mimeType,
+                    sourceUrl: fetched.sourceUrl,
+                });
+            } catch (err) {
+                part.metadata.local_export = { exported_at: new Date().toISOString(), status: 'fetch_failed', error: err.message || String(err) };
+                resources.push(Object.assign({ source: 'conversation-api' }, part.metadata.local_export));
+                debug.error('conversation resource failed', { index: index + 1, error: err.message || String(err), fileId: getResourceFileId(part) });
+            } finally {
+                delete part.__conversation_id;
+            }
+        }
+        return resources;
+    }
+
+    async function addDomAssetsToZip(zip, assetIndex, options = {}) {
+        const records = [];
+        const assets = collectCurrentPageDomAssets(options);
+        const debug = options.debug || createCurrentPageExportDebug(false);
+        debug.log('dom assets discovered', {
+            count: assets.length,
+            limit: CURRENT_PAGE_DOM_ASSET_LIMIT,
+            includeBackgroundImages: options.includeBackgroundImages === true,
+            assets: assets.map(item => ({ kind: item.kind, sourceType: item.sourceType, url: item.url || 'canvas', name: item.name || '' })),
+        });
+        for (let index = 0; index < assets.length; index++) {
+            const asset = assets[index];
+            if (options.onProgress) options.onProgress(index + 1, assets.length);
+            try {
+                debug.log('dom asset download start', { index: index + 1, total: assets.length, sourceType: asset.sourceType, kind: asset.kind, url: asset.url || 'canvas' });
+                const fetched = asset.canvas
+                    ? { blob: await canvasToPngBlob(asset.canvas), sourceUrl: 'canvas', fileName: asset.name, mimeType: 'image/png' }
+                    : await fetchUrlAsBlob(asset.url);
+                const kind = asset.kind || (String(fetched.mimeType || fetched.blob.type).startsWith('image/') ? 'image' : 'file');
+                const record = await addBlobToZip(zip, assetIndex, kind, fetched.blob, fetched.fileName || asset.name, fetched.sourceUrl, fetched.mimeType);
+                if (record) records.push(Object.assign({ source: asset.sourceType }, record));
+                debug.log('dom asset added', { index: index + 1, status: record?.status || 'empty', kind, path: record?.path || '', bytes: fetched.blob?.size || 0, mimeType: fetched.mimeType || fetched.blob?.type || '' });
+            } catch (err) {
+                records.push({ source: asset.sourceType, status: 'fetch_failed', url: asset.url || 'canvas', error: err.message || String(err) });
+                debug.warn('dom asset failed', { index: index + 1, sourceType: asset.sourceType, url: asset.url || 'canvas', error: err.message || String(err) });
+            }
+        }
+        return records;
+    }
+
+    function buildCurrentPageIndexHtml(convData, pageMessages, resources) {
+        const messageHtml = pageMessages.map(msg => `<section class="message ${escapeHtml(msg.role)}">
+<h2>${escapeHtml(msg.role)}</h2>
+<div class="text">${escapeHtml(msg.text)}</div>
+<details><summary>Sanitized HTML</summary><div class="html">${msg.html}</div></details>
+</section>`).join('\n');
+        const resourceHtml = resources.map(item => `<li><code>${escapeHtml(item.status || '')}</code> ${escapeHtml(item.path || item.url || '')}</li>`).join('\n');
+        return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(convData.title || 'conversation')}</title>
+<style>
+body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.65;max-width:980px;margin:32px auto;padding:0 18px;color:#111827;background:#f9fafb}
+.message{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:14px 0}
+h1{font-size:26px}h2{font-size:14px;color:#0369a1;text-transform:uppercase}.text{white-space:pre-wrap}summary{cursor:pointer;color:#6b7280}
+code{background:#eef2ff;padding:2px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>${escapeHtml(convData.title || 'Conversation')}</h1>
+<p><code>${escapeHtml(convData.conversation_id || '')}</code></p>
+${messageHtml}
+<h2>Assets</h2>
+<ul>${resourceHtml}</ul>
+</body>
+</html>`;
     }
 
     function buildJsonExportBlob(exportEntries) {
@@ -691,6 +1297,23 @@
         }
     }
 
+    function createCurrentPageExportDebug(enabled) {
+        const startedAt = performance.now();
+        const emit = (level, message, payload) => {
+            if (!enabled) return;
+            const elapsedMs = Math.round(performance.now() - startedAt);
+            const args = [`${CURRENT_PAGE_EXPORT_DEBUG_PREFIX} +${elapsedMs}ms ${message}`];
+            if (payload !== undefined) args.push(payload);
+            (console[level] || console.log).apply(console, args);
+        };
+        return {
+            log: (message, payload) => emit('log', message, payload),
+            warn: (message, payload) => emit('warn', message, payload),
+            error: (message, payload) => emit('error', message, payload),
+            timeMs: () => Math.round(performance.now() - startedAt),
+        };
+    }
+
     // ============================================================
     // --- Web Crypto 签名工具（浏览器原生，精确可靠）---
     // ============================================================
@@ -859,6 +1482,15 @@
     // ============================================================
     // --- 导出流程核心逻辑 ---
     // ============================================================
+    async function addConversationExportEntries(convData, exportEntries, basePath, workspaceId, assetOptions) {
+        const jsonName = generateUniqueFilename(convData);
+        const mdName = generateMarkdownFilename(convData);
+        const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
+        await hydrateConversationResourceAssets(convData, exportEntries, basePath, workspaceId, assetOptions);
+        addExportFile(exportEntries, `${cleanBasePath}${jsonName}`, JSON.stringify(convData, null, 2));
+        addExportFile(exportEntries, `${cleanBasePath}${mdName}`, convertConversationToMarkdown(convData));
+    }
+
     async function startExportProcess(mode, workspaceId, options = {}) {
         const {
             downloadLocal = true,
@@ -878,6 +1510,7 @@
         const cloudCfg = loadCloudConfig();
         try {
             const exportEntries = [];
+            const assetHashIndex = new Map();
             const backupVersion = Number(batchNo || getNextBackupVersion(targetKey));
             const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
             const baseName = mode === 'team'
@@ -885,19 +1518,15 @@
                 : `chatgpt_personal_backup_${accountEmail}`;
             const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', backupVersion);
             const cloudAssetOptions = source === 'auto' && hasCompleteCloudConfig(cloudCfg)
-                ? { cloudCfg, cloudObjectKey: objectKey }
-                : {};
+                ? { cloudCfg, cloudObjectKey: objectKey, assetHashIndex }
+                : { assetHashIndex };
 
             btn.textContent = '📂 获取项目外对话…';
             const orphanIds = await collectIds(btn, workspaceId, null, cloudCfg);
             for (let i = 0; i < orphanIds.length; i++) {
                 btn.textContent = `📥 根目录 (${i + 1}/${orphanIds.length})`;
                 const convData = await getConversation(orphanIds[i], workspaceId);
-                const jsonName = generateUniqueFilename(convData);
-                const mdName = generateMarkdownFilename(convData);
-                await hydrateConversationImageAssets(convData, exportEntries, '', workspaceId, cloudAssetOptions);
-                addExportFile(exportEntries, jsonName, JSON.stringify(convData, null, 2));
-                addExportFile(exportEntries, mdName, convertConversationToMarkdown(convData));
+                await addConversationExportEntries(convData, exportEntries, '', workspaceId, cloudAssetOptions);
                 await sleep(jitter());
             }
 
@@ -911,11 +1540,7 @@
                 for (let i = 0; i < projectConvIds.length; i++) {
                     btn.textContent = `📥 ${project.title.substring(0, 10)}... (${i + 1}/${projectConvIds.length})`;
                     const convData = await getConversation(projectConvIds[i], workspaceId);
-                    const jsonName = generateUniqueFilename(convData);
-                    const mdName = generateMarkdownFilename(convData);
-                    await hydrateConversationImageAssets(convData, exportEntries, projectName, workspaceId, cloudAssetOptions);
-                    addExportFile(exportEntries, `${projectName}/${jsonName}`, JSON.stringify(convData, null, 2));
-                    addExportFile(exportEntries, `${projectName}/${mdName}`, convertConversationToMarkdown(convData));
+                    await addConversationExportEntries(convData, exportEntries, projectName, workspaceId, cloudAssetOptions);
                     await sleep(jitter());
                 }
             }
@@ -967,6 +1592,169 @@
         } catch (e) {
             console.error('[ChatGPT Exporter] 导出错误:', e);
             if (!silent) alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            btn.textContent = '⚠️ Error';
+        } finally {
+            setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
+        }
+    }
+
+    async function startCurrentConversationExport(workspaceId = null, options = {}) {
+        const btn = getExportButton();
+        const conversationId = options.conversationId || getCurrentConversationIdFromUrl();
+        if (!conversationId) {
+            alert('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。');
+            return;
+        }
+        if (!window.JSZip) {
+            alert('JSZip 未加载，无法生成本页 ZIP。请刷新页面后重试。');
+            return;
+        }
+        btn.disabled = true;
+        if (!await ensureAccessToken()) {
+            btn.disabled = false;
+            btn.textContent = 'Export Conversations';
+            return;
+        }
+        try {
+            const debug = createCurrentPageExportDebug(options.debug !== false);
+            const assetHashIndex = new Map();
+            const zip = new JSZip();
+            zip.__rawEntries = [];
+            debug.log('export start', {
+                conversationId,
+                workspaceId: workspaceId || '',
+                pageUrl: location.href,
+                includeBackgroundImages: options.includeBackgroundImages === true,
+                domAssetLimit: CURRENT_PAGE_DOM_ASSET_LIMIT,
+                maxAssetBytes: CURRENT_PAGE_MAX_ASSET_BYTES,
+            });
+            btn.textContent = '📥 获取当前对话…';
+            const convData = await getConversation(conversationId, workspaceId);
+            const pageMessages = extractCurrentPageMessages();
+            const resources = [];
+            debug.log('conversation fetched', {
+                title: convData.title || '',
+                conversationId: convData.conversation_id || '',
+                pageMessageCount: pageMessages.length,
+                mappingNodeCount: Object.keys(convData.mapping || {}).length,
+            });
+
+            btn.textContent = '🖼️ 下载会话图片/附件…';
+            resources.push(...await addConversationResourcesToZip(zip, convData, workspaceId, assetHashIndex, (done, total) => {
+                btn.textContent = `🖼️ 下载会话资源 ${done}/${total}`;
+            }, debug));
+            btn.textContent = '🧩 扫描消息 DOM 资源…';
+            resources.push(...await addDomAssetsToZip(zip, assetHashIndex, {
+                includeBackgroundImages: options.includeBackgroundImages === true,
+                onProgress: (done, total) => { btn.textContent = `🧩 下载页面资源 ${done}/${total}`; },
+                debug,
+            }));
+
+            convData.__current_page_export = {
+                exported_at: new Date().toISOString(),
+                source: options.source || 'current_page_test',
+                page_url: location.href,
+                messages: pageMessages,
+                resources,
+            };
+            addRawTextZipEntry(zip, 'conversation.json', JSON.stringify(convData, null, 2));
+            addRawTextZipEntry(zip, 'conversation.md', convertConversationToMarkdown(convData));
+            addRawTextZipEntry(zip, 'index.html', buildCurrentPageIndexHtml(convData, pageMessages, resources));
+            debug.log('zip entries prepared', zip.__rawEntries.map(entry => entry.path).sort());
+
+            btn.textContent = '📦 生成 ZIP…';
+            debug.log('zip generation start', { entryCount: zip.__rawEntries.length, method: 'store-zip-writer' });
+            const blob = buildStoreZipBlob(zip.__rawEntries);
+            const filename = generateUniqueFilename(convData).replace(/\.json$/i, '.zip');
+            downloadFile(blob, filename);
+            debug.log('export completed', {
+                filename,
+                zipBytes: blob.size,
+                resourceCount: resources.length,
+                downloadedCount: resources.filter(item => item.status === 'downloaded').length,
+                dedupedCount: resources.filter(item => item.status === 'deduped_by_hash').length,
+                failedCount: resources.filter(item => item.status === 'fetch_failed').length,
+                skippedCount: resources.filter(item => String(item.status || '').startsWith('skipped')).length,
+                elapsedMs: debug.timeMs(),
+            });
+            btn.textContent = '✅ 当前对话完成';
+            alert('✅ 当前对话 ZIP 导出完成，文本、HTML、图片和附件已打包到本地文件。');
+        } catch (e) {
+            console.error('[ChatGPT Exporter] 当前对话导出错误:', e);
+            alert(`当前对话导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            btn.textContent = '⚠️ Error';
+        } finally {
+            setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
+        }
+    }
+
+    async function startCurrentConversationCloudJsonTest(workspaceId = null, options = {}) {
+        const btn = getExportButton();
+        const conversationId = options.conversationId || getCurrentConversationIdFromUrl();
+        if (!conversationId) {
+            alert('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。');
+            return;
+        }
+        const cloudCfg = loadCloudConfig();
+        if (!hasCompleteCloudConfig(cloudCfg)) {
+            alert('云存储配置不完整。请先配置并启用 OSS/COS 的 AK、SK、Bucket。');
+            return;
+        }
+        btn.disabled = true;
+        if (!await ensureAccessToken()) {
+            btn.disabled = false;
+            btn.textContent = 'Export Conversations';
+            return;
+        }
+        try {
+            const debug = createCurrentPageExportDebug(options.debug !== false);
+            const exportEntries = [];
+            const assetHashIndex = new Map();
+            btn.textContent = '📥 获取当前对话…';
+            const convData = await getConversation(conversationId, workspaceId);
+            const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
+            const baseName = `chatgpt_current_page_cloud_${accountEmail}_${conversationId}`;
+            const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', Date.now());
+            debug.log('cloud json test start', {
+                conversationId,
+                provider: cloudCfg.provider,
+                bucket: cloudCfg.bucket,
+                objectKey,
+                pageUrl: location.href,
+            });
+
+            btn.textContent = '☁️ 上传图片到云端…';
+            const uploadedResources = await uploadConversationResourcesToCloud(convData, cloudCfg, objectKey, workspaceId, {
+                assetHashIndex,
+                debug,
+                onProgress: (done, total) => { btn.textContent = `☁️ 上传图片到云端 ${done}/${total}`; },
+            });
+
+            convData.__current_page_cloud_json_export = {
+                exported_at: new Date().toISOString(),
+                source: options.source || 'current_page_cloud_json_test',
+                page_url: location.href,
+                json_object_key: objectKey,
+                resources: uploadedResources,
+            };
+            addExportFile(exportEntries, generateUniqueFilename(convData), JSON.stringify(convData, null, 2));
+            addExportFile(exportEntries, generateMarkdownFilename(convData), convertConversationToMarkdown(convData));
+
+            btn.textContent = '📄 生成本地 JSON…';
+            const filename = objectKey.split('/').pop();
+            const blob = downloadJsonExport(exportEntries, filename);
+            debug.log('cloud json test completed', {
+                filename,
+                localJsonBytes: blob.size,
+                uploadedCount: uploadedResources.filter(item => item.status === 'cloud_uploaded').length,
+                dedupedCount: uploadedResources.filter(item => item.status === 'deduped_by_hash').length,
+                failedCount: uploadedResources.filter(item => item.status === 'cloud_upload_failed').length,
+            });
+            btn.textContent = '✅ 云图 JSON 完成';
+            alert('✅ 当前页云图 JSON 测试完成：图片已上传云端，本地 JSON 已写回云端图片地址。');
+        } catch (e) {
+            console.error('[ChatGPT Exporter] 当前页云图 JSON 测试错误:', e);
+            alert(`当前页云图 JSON 测试失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
             btn.textContent = '⚠️ Error';
         } finally {
             setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
@@ -1458,6 +2246,9 @@
                         <button id="select-personal-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
                             <strong style="font-size:16px;">个人空间</strong>
                             <p style="margin:4px 0 0;color:#666;">导出您个人账户下的所有对话。</p></button>
+                        <button id="select-current-btn" style="padding:16px;text-align:left;border:1px solid #7dd3fc;border-radius:8px;background:#f0f9ff;cursor:pointer;width:100%;">
+                            <strong style="font-size:16px;">当前对话（MVP 测试）</strong>
+                            <p style="margin:4px 0 0;color:#666;">只导出当前页面这一个对话，并一并归档图片和附件。</p></button>
                         <button id="select-team-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
                             <strong style="font-size:16px;">团队空间</strong>
                             <p style="margin:4px 0 0;color:#666;">导出团队空间下的对话，将自动检测 ID。</p></button>
@@ -1474,6 +2265,7 @@
 
             if (step === 'initial') {
                 dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null, { source: 'manual' }); };
+                dialog.querySelector('#select-current-btn').onclick = () => { closeDialog(); startCurrentConversationExport(); };
                 dialog.querySelector('#select-team-btn').onclick = () => renderStep('team');
                 dialog.querySelector('#cancel-btn').onclick = closeDialog;
                 dialog.querySelector('#cloud-config-btn').onclick = () => { closeDialog(); showCloudConfigDialog(); };
@@ -1524,18 +2316,49 @@
 
     // --- 悬浮按钮 ---
     function addBtn() {
-        if (document.getElementById('gpt-rescue-btn')) return;
-        const b = document.createElement('button');
-        b.id = 'gpt-rescue-btn';
-        b.textContent = 'Export Conversations';
-        Object.assign(b.style, {
-            position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
-            padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
-            fontWeight: 'bold', background: '#10a37f', color: '#fff', fontSize: '14px',
-            boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none',
-        });
-        b.onclick = showExportDialog;
-        document.body.appendChild(b);
+        if (!document.getElementById('gpt-rescue-btn')) {
+            const b = document.createElement('button');
+            b.id = 'gpt-rescue-btn';
+            b.textContent = 'Export Conversations';
+            Object.assign(b.style, {
+                position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
+                padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                fontWeight: 'bold', background: '#10a37f', color: '#fff', fontSize: '14px',
+                boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none',
+            });
+            b.onclick = showExportDialog;
+            document.body.appendChild(b);
+        }
+
+        if (!document.getElementById('gpt-export-current-test-btn')) {
+            const testBtn = document.createElement('button');
+            testBtn.id = 'gpt-export-current-test-btn';
+            testBtn.textContent = '测试导出本页 ZIP';
+            testBtn.title = '临时测试：只导出当前对话页文本和图片，不上传云端';
+            Object.assign(testBtn.style, {
+                position: 'fixed', bottom: '72px', right: '24px', zIndex: '99997',
+                padding: '9px 12px', borderRadius: '8px', border: '1px solid #7dd3fc', cursor: 'pointer',
+                fontWeight: 'bold', background: '#f0f9ff', color: '#0369a1', fontSize: '13px',
+                boxShadow: '0 3px 12px rgba(0,0,0,.12)', userSelect: 'none',
+            });
+            testBtn.onclick = () => startCurrentConversationExport(null, { source: 'current_page_test' });
+            document.body.appendChild(testBtn);
+        }
+
+        if (!document.getElementById('gpt-export-current-cloud-json-test-btn')) {
+            const cloudJsonBtn = document.createElement('button');
+            cloudJsonBtn.id = 'gpt-export-current-cloud-json-test-btn';
+            cloudJsonBtn.textContent = '测试云图 JSON';
+            cloudJsonBtn.title = '临时测试：当前页图片上传云端，本地 JSON 只写云端图片地址';
+            Object.assign(cloudJsonBtn.style, {
+                position: 'fixed', bottom: '118px', right: '24px', zIndex: '99997',
+                padding: '9px 12px', borderRadius: '8px', border: '1px solid #86efac', cursor: 'pointer',
+                fontWeight: 'bold', background: '#f0fdf4', color: '#166534', fontSize: '13px',
+                boxShadow: '0 3px 12px rgba(0,0,0,.12)', userSelect: 'none',
+            });
+            cloudJsonBtn.onclick = () => startCurrentConversationCloudJsonTest(null, { source: 'current_page_cloud_json_test' });
+            document.body.appendChild(cloudJsonBtn);
+        }
     }
 
     // ============================================================
@@ -1548,6 +2371,8 @@
     Object.assign(window.ChatGPTExporter, {
         showDialog: showExportDialog,
         showCloudConfig: showCloudConfigDialog,
+        exportCurrentConversation: (workspaceId = null, options = {}) => startCurrentConversationExport(workspaceId, options),
+        exportCurrentConversationCloudJson: (workspaceId = null, options = {}) => startCurrentConversationCloudJsonTest(workspaceId, options),
         startManualExport: (mode = 'personal', workspaceId = null) => startExportProcess(mode, workspaceId, { source: 'manual' }),
         startScheduledExport,
     });
@@ -1565,6 +2390,8 @@
             switch (data.action) {
                 case 'START_SCHEDULED_EXPORT': api.startScheduledExport(data.payload || {}); break;
                 case 'OPEN_DIALOG': api.showDialog(); break;
+                case 'EXPORT_CURRENT_CONVERSATION': api.exportCurrentConversation(data.payload?.workspaceId, data.payload || {}); break;
+                case 'EXPORT_CURRENT_CONVERSATION_CLOUD_JSON': api.exportCurrentConversationCloudJson(data.payload?.workspaceId, data.payload || {}); break;
                 case 'START_MANUAL_EXPORT': api.startManualExport(data.payload?.mode, data.payload?.workspaceId); break;
                 default: console.warn('[ChatGPT Exporter] 未知命令:', data.action);
             }

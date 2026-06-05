@@ -5,13 +5,33 @@ const assert = require('assert');
 const source = fs.readFileSync(path.join(__dirname, 'chatgpt-exporter-enhanced.js'), 'utf8');
 
 assert(
-    !source.includes('JSZip'),
-    '不应继续依赖 JSZip'
+    !source.includes('generateZipBlob') && !source.includes('cloudUploadZip'),
+    '不应保留 ZIP 生成或 ZIP 上传分支'
 );
 
 assert(
-    !source.includes('generateZipBlob') && !source.includes('cloudUploadZip'),
-    '不应保留 ZIP 生成或 ZIP 上传分支'
+    source.includes('@require      https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js') &&
+    source.includes('new JSZip()') &&
+    source.includes("addRawTextZipEntry(zip, 'conversation.json'") &&
+    source.includes("addRawTextZipEntry(zip, 'conversation.md'") &&
+    source.includes("addRawTextZipEntry(zip, 'index.html'") &&
+    source.includes('assets/images') &&
+    source.includes('assets/files') &&
+    source.includes("compression: 'STORE'") &&
+    source.includes('await blob.arrayBuffer()') &&
+    source.includes('buildStoreZipBlob') &&
+    source.includes('crc32') &&
+    source.includes('0x06054b50') &&
+    source.includes("new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' })") &&
+    source.includes('zip generation start') &&
+    source.includes('CURRENT_PAGE_EXPORT_DEBUG_PREFIX') &&
+    source.includes('createCurrentPageExportDebug') &&
+    source.includes('export start') &&
+    source.includes('zip entries prepared') &&
+    source.includes('export completed') &&
+    source.includes("downloadFile(blob, filename)") &&
+    !source.includes('cloudUploadZip'),
+    '临时本页测试导出必须使用 JSZip 本地打包，不能走云端 ZIP 上传'
 );
 
 assert(
@@ -124,6 +144,7 @@ assert(
 
 assert(
     source.includes('hydrateConversationImageAssets') &&
+    source.includes('hydrateConversationResourceAssets') &&
     source.includes('image_asset_pointer') &&
     source.includes('local_export') &&
     source.includes('blobToDataUrl') &&
@@ -132,16 +153,39 @@ assert(
 );
 
 assert(
+    source.includes('getConversationResourceParts') &&
+    source.includes('message?.metadata?.attachments') &&
+    source.includes('message?.metadata?.files') &&
+    source.includes('getResourceCandidateUrls'),
+    '资源导出必须同时扫描图片 part、附件 attachments/files，并统一生成下载候选地址'
+);
+
+assert(
+    source.includes('sha256BlobHex') &&
+    source.includes("crypto.subtle.digest('SHA-256'") &&
+    source.includes('assetHashIndex') &&
+    source.includes("status: 'deduped_by_hash'") &&
+    source.includes('duplicate_of') &&
+    source.includes("hash_algorithm = 'sha256'"),
+    '图片和附件必须按 SHA-256 hash 去重，相同资源不能重复写入导出包'
+);
+
+assert(
     source.includes('normalizeChatGptUrl') &&
     source.includes('new URL(url, location.origin).href') &&
     source.includes('conversation_id=') &&
-    source.includes('fetch_errors'),
-    '图片资产下载必须把 ChatGPT 相对地址规范化为绝对地址，并记录抓取失败原因'
+    source.includes('fetch_errors') &&
+    source.includes('unwrapChatGptDownloadBlob') &&
+    source.includes('download_url') &&
+    source.includes('metadataSourceUrl'),
+    '图片资产下载必须把 ChatGPT 相对地址规范化为绝对地址，遇到 download_url 元信息要继续下载真实文件，并记录抓取失败原因'
 );
 
 assert(
     source.includes('dataUrlToPngBlob') &&
     source.includes('uploadCloudImageAssets') &&
+    source.includes('uploadConversationResourcesToCloud') &&
+    source.includes('buildCloudResourceObjectKey') &&
     source.includes('buildCloudImageObjectKey') &&
     source.includes("source === 'auto'") &&
     source.includes("cloud_image_object_key") &&
@@ -151,6 +195,38 @@ assert(
     source.includes('imageAssetFoundCount') &&
     source.includes('imageAssetEmbeddedCount'),
     '自动云端备份必须把已抓取的图片资产额外转换为 .png 并上传到同一云端备份目录，同时记录发现/抓取/上传数量'
+);
+
+assert(
+    source.includes('startCurrentConversationCloudJsonTest') &&
+    source.includes('gpt-export-current-cloud-json-test-btn') &&
+    source.includes('测试云图 JSON') &&
+    source.includes('current_page_cloud_json_test') &&
+    source.includes('exportCurrentConversationCloudJson') &&
+    source.includes('EXPORT_CURRENT_CONVERSATION_CLOUD_JSON') &&
+    source.includes("status: 'cloud_uploaded'") &&
+    source.includes('cloud_image_url: cloudUrl') &&
+    source.includes('addExportFile(exportEntries, generateUniqueFilename(convData), JSON.stringify(convData, null, 2));') &&
+    !source.includes('current_page_cloud_json_test\');\\n            markCloudBackupDone'),
+    '必须提供当前页云图 JSON 测试入口：图片上传云端，JSON 写回云端图片地址，本地包不内嵌图片且不写云备份历史'
+);
+
+assert(
+    source.includes('getCurrentConversationIdFromUrl') &&
+    source.includes('select-current-btn') &&
+    source.includes('gpt-export-current-test-btn') &&
+    source.includes("source: 'current_page_test'") &&
+    source.includes('extractCurrentPageMessages') &&
+    source.includes('collectCurrentPageDomAssets') &&
+    source.includes('CURRENT_PAGE_DOM_ASSET_LIMIT') &&
+    source.includes('CURRENT_PAGE_MAX_ASSET_BYTES') &&
+    source.includes('includeBackgroundImages === true') &&
+    source.includes('canvasToPngBlob') &&
+    source.includes('a[href]') &&
+    source.includes('startCurrentConversationExport') &&
+    source.includes('exportCurrentConversation') &&
+    source.includes('EXPORT_CURRENT_CONVERSATION'),
+    '必须提供当前单个对话导出入口，便于在单个 ChatGPT 对话页面测试资源导出 MVP'
 );
 
 assert(
