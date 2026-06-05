@@ -12,6 +12,8 @@ export function renderMessages(messages) {
   }
   list.innerHTML = messages.map((message, index) => renderMessage(message, index)).join('');
   bindCodeCopyButtons(list);
+  bindMediaGallerySwitchers(list);
+  bindUserMessageExpanders(list);
   renderThreadNavigator(list);
   list.scrollTop = list.scrollHeight;
 }
@@ -25,46 +27,104 @@ function summarizeForNav(content) {
 
 function renderMessage(message, index) {
   const navText = message.role === 'user' ? summarizeForNav(message.content) : '';
+  const userToggle = message.role === 'user'
+    ? '<button class="user-message-toggle" type="button" aria-expanded="false">展开⌄</button>'
+    : '';
   return `
-    <article class="message-row ${message.role}" id="message-${index}" data-nav-text="${escapeAttribute(navText)}">
+    <article class="message-row ${message.role} ${message.role === 'user' ? 'collapsed' : ''}" id="message-${index}" data-nav-text="${escapeAttribute(navText)}">
       <div class="bubble markdown-body">
         ${message.content ? renderMarkdown(message.content, { contentReferences: message.contentReferences || [] }) : ''}
         ${renderMediaItems(message.media || [])}
       </div>
+      ${userToggle}
     </article>
   `;
 }
 
 function renderMediaItems(mediaItems) {
   if (!mediaItems.length) return '';
-  return `<div class="message-media-grid">${mediaItems.map((item, index) => renderMediaItem(item, index)).join('')}</div>`;
+  if (mediaItems.length === 1) {
+    return `<div class="message-media-grid single">${renderMediaItem(mediaItems[0], 0, 'single')}</div>`;
+  }
+  const [primary] = mediaItems;
+  return `
+    <div class="message-media-gallery">
+      ${renderMediaItem(primary, 0, 'primary')}
+      <div class="message-media-thumbs">
+        ${mediaItems.map((item, index) => renderMediaItem(item, index, index === 0 ? 'thumb active' : 'thumb')).join('')}
+      </div>
+    </div>
+  `;
 }
 
-function renderMediaItem(item, index) {
+function renderMediaItem(item, index, variant = '') {
   const title = `生成图片 ${index + 1}`;
   const size = [item.width, item.height].filter(Boolean).join(' x ');
-  const bytes = item.sizeBytes ? `${(Number(item.sizeBytes) / 1024 / 1024).toFixed(2)} MB` : '';
-  const meta = [size, bytes, item.orientation].filter(Boolean).join(' · ');
   const url = item.url && !String(item.url).startsWith('sediment://') && !String(item.url).startsWith('file-service://')
     ? item.url
     : '';
   const preview = url
-    ? `<img src="${escapeAttribute(url)}" alt="${escapeAttribute(title)}" loading="lazy">`
+    ? `<img src="${escapeAttribute(url)}" data-full-src="${escapeAttribute(url)}" alt="${escapeAttribute(title)}" loading="lazy">`
     : `<div class="media-placeholder" aria-label="图片资产指针">
         <span>IMAGE</span>
         <small>${escapeAttribute(size || '本地无图片文件')}</small>
       </div>`;
   return `
-    <figure class="media-card">
+    <figure class="media-card ${escapeAttribute(variant)} ${escapeAttribute(item.orientation || '')}">
       ${preview}
-      <figcaption>
-        <!--<strong>${escapeAttribute(title)}</strong>-->
-        ${meta ? `<span>${escapeAttribute(meta)}</span>` : ''}
-        ${item.genId ? `<code>gen_id: ${escapeAttribute(item.genId)}</code>` : ''}
-        ${item.assetPointer ? `<!-- <code>${escapeAttribute(item.assetPointer)}</code> -->` : ''}
-      </figcaption>
     </figure>
   `;
+}
+
+function bindMediaGallerySwitchers(root) {
+  root.querySelectorAll('.message-media-gallery').forEach(gallery => {
+    const primaryImg = gallery.querySelector('.media-card.primary img');
+    if (!primaryImg) return;
+    const thumbCards = [...gallery.querySelectorAll('.message-media-thumbs .media-card')];
+    thumbCards.forEach(card => {
+      const thumbImg = card.querySelector('img');
+      if (!thumbImg) return;
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('aria-label', thumbImg.alt || '切换图片');
+      const activate = () => {
+        const nextSrc = thumbImg.getAttribute('data-full-src') || thumbImg.getAttribute('src') || '';
+        const nextAlt = thumbImg.getAttribute('alt') || '';
+        if (!nextSrc) return;
+        primaryImg.setAttribute('src', nextSrc);
+        primaryImg.setAttribute('data-full-src', nextSrc);
+        primaryImg.setAttribute('alt', nextAlt);
+        thumbCards.forEach(item => item.classList.remove('active'));
+        card.classList.add('active');
+      };
+      card.addEventListener('click', activate);
+      card.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        activate();
+      });
+    });
+  });
+}
+
+function bindUserMessageExpanders(root) {
+  root.querySelectorAll('.message-row.user').forEach(row => {
+    const bubble = row.querySelector('.bubble');
+    const toggle = row.querySelector('.user-message-toggle');
+    if (!bubble || !toggle) return;
+    if (bubble.scrollHeight <= bubble.clientHeight + 1) {
+      row.classList.remove('collapsed');
+      toggle.hidden = true;
+      return;
+    }
+    toggle.hidden = false;
+    toggle.addEventListener('click', () => {
+      const expanded = row.classList.toggle('expanded');
+      row.classList.toggle('collapsed', !expanded);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? '收起⌃' : '展开⌄';
+    });
+  });
 }
 
 function escapeAttribute(value) {
@@ -79,7 +139,9 @@ function appendLiveMessage(role) {
   const list = document.getElementById('messageList');
   const row = document.createElement('article');
   row.className = `message-row ${role}`;
-  row.innerHTML = '<div class="bubble markdown-body"></div>';
+  row.innerHTML = role === 'user'
+    ? '<div class="bubble markdown-body"></div><button class="user-message-toggle" type="button" aria-expanded="false" hidden>展开⌄</button>'
+    : '<div class="bubble markdown-body"></div>';
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
   return row.querySelector('.bubble');
