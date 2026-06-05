@@ -15,6 +15,16 @@ export function loadSettings() {
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
     model: 'gpt-4o-mini',
+    cloudStorage: {
+      enabled: false,
+      provider: 'oss',
+      accessKeyId: '',
+      accessKeySecret: '',
+      bucket: '',
+      region: '',
+      endpoint: '',
+      signedUrlExpires: 3600,
+    },
   };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };

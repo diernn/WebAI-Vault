@@ -25,6 +25,11 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(payload),
   }),
+  loadSystemSettings: () => requestJson('/api/system-settings'),
+  saveSystemSettings: (payload) => requestJson('/api/system-settings', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
   testAi: (payload) => requestJson('/api/test-ai', {
     method: 'POST',
     body: JSON.stringify(payload),

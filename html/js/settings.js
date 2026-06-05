@@ -9,6 +9,8 @@ export function initSettingsDialog() {
   const saveButton = document.getElementById('saveSettings');
   const testButton = document.getElementById('testSettings');
   const statusEl = document.getElementById('settingsStatus');
+  const cloudStatus = document.getElementById('cloudStatus');
+  const saveCloudButton = document.getElementById('saveCloudSettings');
   const promptSelect = document.getElementById('promptSelect');
   const promptEditor = document.getElementById('promptEditor');
   const promptStatus = document.getElementById('promptStatus');
@@ -21,12 +23,70 @@ export function initSettingsDialog() {
     apiKey: document.getElementById('apiKey'),
     model: document.getElementById('model'),
   };
+  const cloudFields = {
+    enabled: document.getElementById('cloudEnabled'),
+    provider: document.getElementById('cloudProvider'),
+    accessKeyId: document.getElementById('cloudAccessKeyId'),
+    accessKeySecret: document.getElementById('cloudAccessKeySecret'),
+    bucket: document.getElementById('cloudBucket'),
+    region: document.getElementById('cloudRegion'),
+    endpoint: document.getElementById('cloudEndpoint'),
+    signedUrlExpires: document.getElementById('cloudSignedUrlExpires'),
+  };
 
-  function fill() {
-    const settings = loadSettings();
+  async function loadSystemSettings() {
+    try {
+      const remote = await api.loadSystemSettings();
+      saveSettings(remote);
+      return { ...loadSettings(), ...remote };
+    } catch (_) {
+      return loadSettings();
+    }
+  }
+
+  function fill(settings = loadSettings()) {
     Object.entries(fields).forEach(([key, input]) => {
       input.value = settings[key] ?? '';
     });
+    const cloud = settings.cloudStorage || {};
+    cloudFields.enabled.checked = !!cloud.enabled;
+    cloudFields.provider.value = cloud.provider === 'cos' ? 'cos' : 'oss';
+    cloudFields.accessKeyId.value = cloud.accessKeyId || '';
+    cloudFields.accessKeySecret.value = cloud.accessKeySecret || '';
+    cloudFields.bucket.value = cloud.bucket || '';
+    cloudFields.region.value = cloud.region || '';
+    cloudFields.endpoint.value = cloud.endpoint || '';
+    cloudFields.signedUrlExpires.value = Number(cloud.signedUrlExpires || 3600);
+  }
+
+  function readModelSettings() {
+    return {
+      responseMode: fields.responseMode.value,
+      baseUrl: fields.baseUrl.value.trim(),
+      apiKey: fields.apiKey.value.trim(),
+      model: fields.model.value.trim(),
+    };
+  }
+
+  function readCloudSettings() {
+    return {
+      enabled: cloudFields.enabled.checked,
+      provider: cloudFields.provider.value === 'cos' ? 'cos' : 'oss',
+      accessKeyId: cloudFields.accessKeyId.value.trim(),
+      accessKeySecret: cloudFields.accessKeySecret.value.trim(),
+      bucket: cloudFields.bucket.value.trim(),
+      region: cloudFields.region.value.trim(),
+      endpoint: cloudFields.endpoint.value.trim(),
+      signedUrlExpires: Math.max(60, Number(cloudFields.signedUrlExpires.value || 3600)),
+    };
+  }
+
+  async function persistSettings(partial) {
+    const next = { ...loadSettings(), ...partial };
+    saveSettings(next);
+    const saved = await api.saveSystemSettings(next);
+    saveSettings(saved);
+    return saved;
   }
 
   function switchTab(tabName) {
@@ -57,6 +117,7 @@ export function initSettingsDialog() {
     fill();
     dialog.hidden = false;
     fields.baseUrl.focus();
+    loadSystemSettings().then(fill).catch(() => {});
     loadPromptList().catch(error => {
       promptStatus.textContent = `提示词读取失败：${error.message}`;
     });
@@ -80,16 +141,31 @@ export function initSettingsDialog() {
     });
   });
 
-  saveButton.addEventListener('click', (event) => {
+  saveButton.addEventListener('click', async (event) => {
     event.preventDefault();
-    saveSettings({
-      responseMode: fields.responseMode.value,
-      baseUrl: fields.baseUrl.value.trim(),
-      apiKey: fields.apiKey.value.trim(),
-      model: fields.model.value.trim(),
-    });
-    dialog.hidden = true;
-    showToast('AI 配置已保存', 'success');
+    statusEl.textContent = '保存中...';
+    try {
+      await persistSettings({ ...readModelSettings(), cloudStorage: readCloudSettings() });
+      statusEl.textContent = '已保存';
+      dialog.hidden = true;
+      showToast('系统设置已保存', 'success');
+    } catch (error) {
+      statusEl.textContent = `保存失败：${error.message}`;
+      showToast(`保存失败：${error.message}`, 'error');
+    }
+  });
+
+  saveCloudButton.addEventListener('click', async (event) => {
+    event.preventDefault();
+    cloudStatus.textContent = '保存中...';
+    try {
+      await persistSettings({ ...readModelSettings(), cloudStorage: readCloudSettings() });
+      cloudStatus.textContent = '已保存，刷新会话后签名 URL 生效';
+      showToast('云存储配置已保存', 'success');
+    } catch (error) {
+      cloudStatus.textContent = `保存失败：${error.message}`;
+      showToast(`保存失败：${error.message}`, 'error');
+    }
   });
 
   testButton.addEventListener('click', async (event) => {
@@ -128,4 +204,5 @@ export function initSettingsDialog() {
   });
 
   fill();
+  loadSystemSettings().then(fill).catch(() => {});
 }
