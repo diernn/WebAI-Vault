@@ -129,6 +129,8 @@ data/backup/ai/chatgpt-export/**/*.json
 - 自定义 Endpoint（可选）
 - 签名有效期（秒）
 
+OSS 和 COS 配置按服务商独立保存，切换云服务商时会加载对应服务商自己的配置。
+
 阅读器展示云端图片时会按该配置为 `cloud_image_url` 生成临时签名 URL；原始导出 JSON 不会被修改。
 
 说明：

@@ -193,38 +193,6 @@ const cosSignedUrl = signCloudReadUrl(
 assert(cosSignedUrl.includes('q-ak=cos-ak'), 'COS 云端图片 URL 必须追加访问签名');
 assert(cosSignedUrl.includes('q-signature='), 'COS 云端图片 URL 必须包含签名');
 
-/*
-const old = signCloudReadUrl(
-    'https://aimimo.oss-cn-wuhan-lr.aliyuncs.com/backup/ai/chatgpt-export/2026/assets/images/a.png',
-    normalizeSystemSettings({
-        cloudStorage: {
-            enabled: true,
-            provider: 'oss',
-            accessKeyId: 'test-ak',
-            accessKeySecret: 'test-sk',
-            bucket: 'aimimo',
-            region: 'cn-wuhan-lr',
-        },
-    }).cloudStorage
-);
-
-const cosSignedUrl = signCloudReadUrl(
-    'https://bucket.cos.ap-guangzhou.myqcloud.com/backup/ai/chatgpt-export/a.png',
-    normalizeSystemSettings({
-        cloudStorage: {
-            enabled: true,
-            provider: 'cos',
-            accessKeyId: 'cos-ak',
-            accessKeySecret: 'cos-sk',
-            bucket: 'bucket',
-            region: 'ap-guangzhou',
-        },
-    }).cloudStorage
-);
-assert(cosSignedUrl.includes('q-ak=cos-ak'), 'COS 云端图片 URL 必须追加访问签名');
-assert(cosSignedUrl.includes('q-signature='), 'COS 云端图片 URL 必须包含签名');
-*/
-
 const updated = appendTurnToConversation(conversation, '继续', '可以继续。');
 const updatedMessages = extractConversationMessages(updated);
 assert.strictEqual(updatedMessages.length, 4);
