@@ -73,6 +73,14 @@ assert.strictEqual(
     '不可见思考过程占位 Thought for... 不应在本地阅读器展示'
 );
 
+const chineseThoughtConversation = JSON.parse(JSON.stringify(thoughtConversation));
+chineseThoughtConversation.mapping['assistant-thought'].message.content.parts = ['已思考 5s'];
+assert.strictEqual(
+    extractConversationMessages(chineseThoughtConversation).length,
+    0,
+    '不可见思考过程占位 已思考... 不应在本地阅读器展示'
+);
+
 const imageConversation = {
     title: '生图会话',
     conversation_id: 'conv-image',
