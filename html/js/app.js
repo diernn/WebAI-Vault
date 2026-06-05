@@ -3,7 +3,7 @@ import { loadReaderPosition, saveReaderPosition, state } from './state.js';
 import { formatTime, toChatMessages } from './parser.js';
 import { initSettingsDialog } from './settings.js';
 import { renderMessages, sendCurrentMessage } from './chat.js';
-import { showAppModal } from './modal.js';
+import { showAppModal, showToast } from './modal.js';
 
 const exportSelect = document.getElementById('exportSelect');
 const conversationList = document.getElementById('conversationList');
@@ -76,6 +76,11 @@ function restoreReaderPosition(scrollTop) {
 
 async function loadExports() {
   const result = await api.listExports();
+  if (result.sync?.downloaded > 0) {
+    showToast(`已同步 ${result.sync.downloaded} 个云端备份`, 'success');
+  } else if (result.sync?.ok === false) {
+    showToast(`云端同步失败：${result.sync.error}`, 'error');
+  }
   state.exports = result.files.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
   renderExportOptions();
   const savedExport = state.exports.find(item => item.id === pendingReaderPosition.currentExport);

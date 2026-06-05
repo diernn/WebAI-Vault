@@ -11,6 +11,8 @@ const {
     buildLocalizedLibraries,
     sendDataUrlAsset,
     signCloudReadUrl,
+    parseCloudListObjectsXml,
+    getLocalExportPathForObjectKey,
     normalizeSystemSettings,
 } = require('../server');
 
@@ -175,6 +177,11 @@ const normalizedCloudSettings = normalizeSystemSettings({
 assert.strictEqual(normalizedCloudSettings.cloudStorage.activeProvider, 'cos');
 assert.strictEqual(normalizedCloudSettings.cloudStorage.configs.oss.accessKeyId, 'oss-ak');
 assert.strictEqual(normalizedCloudSettings.cloudStorage.configs.cos.accessKeyId, 'cos-ak');
+assert.strictEqual(
+    normalizedCloudSettings.cloudStorage.configs.cos.pathPrefix,
+    'backup/ai/chatgpt-export',
+    '云端同步必须默认使用正式导出前缀'
+);
 
 const legacyCloudSettings = normalizeSystemSettings({
     cloudStorage: {
@@ -324,6 +331,30 @@ assert.strictEqual(libraries.length, 1);
 assert.strictEqual(libraries[0].id, 'chatgpt/more.handbag.4d@icloud.com');
 assert.strictEqual(libraries[0].conversations.length, 1);
 assert.strictEqual(libraries[0].conversations[0].conversation.title, '云端较新标题');
+
+const parsedCloudObjects = parseCloudListObjectsXml(`
+<ListBucketResult>
+  <IsTruncated>false</IsTruncated>
+  <Contents>
+    <Key>backup/ai/chatgpt-export/2026/06-05-chatgpt_personal_backup_a_at_b.com-1.json</Key>
+    <Size>128</Size>
+    <LastModified>2026-06-05T01:02:03.000Z</LastModified>
+  </Contents>
+  <Contents>
+    <Key>backup/ai/chatgpt-export/2026/assets/images/a.png</Key>
+    <Size>64</Size>
+  </Contents>
+</ListBucketResult>`);
+assert.strictEqual(parsedCloudObjects.objects.length, 2, '必须能解析 OSS/COS XML 对象列表');
+assert.strictEqual(parsedCloudObjects.objects[0].key, 'backup/ai/chatgpt-export/2026/06-05-chatgpt_personal_backup_a_at_b.com-1.json');
+const localCloudPath = getLocalExportPathForObjectKey(
+    normalizeSystemSettings({ cloudStorage: { enabled: true, accessKeyId: 'ak', accessKeySecret: 'sk', bucket: 'bucket' } }).cloudStorage.configs.oss,
+    parsedCloudObjects.objects[0].key
+);
+assert(
+    localCloudPath.replace(/\\/g, '/').endsWith('data/backup/ai/chatgpt-export/2026/06-05-chatgpt_personal_backup_a_at_b.com-1.json'),
+    '云端 JSON 必须下载到本地正式导出目录，复用现有自动整合流程'
+);
 
 let assetStatus = 0;
 let assetHeaders = {};

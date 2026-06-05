@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         ChatGPT Universal Exporter (Cloud Upload)
-// @version      2.2.3
-// @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
-// @author       huhu (cloud upload by Davis)
+// @name         WebAI Vault - ChatGPT Exporter
+// @version      2.2.4
+// @description  WebAI Vault 的 ChatGPT 网页适配器：导出会话、图片和附件，支持本地 JSON、单页 ZIP、OSS/COS 云端备份。
+// @author       WebAI Vault Contributors
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
 // @require      https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js
@@ -13,7 +13,9 @@
 // @connect      *.myqcloud.com
 // @connect      *
 // @license      MIT
-// @namespace    https://github.com/huhusmang/ChatGPT-Exporter
+// @namespace    https://github.com/diernn/WebAI-Vault
+// @homepageURL  https://github.com/diernn/WebAI-Vault
+// @supportURL   https://github.com/diernn/WebAI-Vault/issues
 // ==/UserScript==
 
 /* ============================================================

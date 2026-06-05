@@ -6,6 +6,8 @@
 
 [中文 README](../README.md)
 
+Repository: [https://github.com/diernn/WebAI-Vault/](https://github.com/diernn/WebAI-Vault/)
+
 WebAI Vault is a local-first export, archive, and multi-account reader system for AI web products.
 
 The current implementation focuses on ChatGPT as the first supported web adapter, but the project is not limited to ChatGPT. Its goal is to turn conversations, generated images, attachments, and local follow-up notes from different AI web products into durable assets that can be stored locally, backed up to cloud storage, searched, read, and processed again later. Additional adapters can be added for Claude, Gemini, DeepSeek, Kimi, or other OpenAI-compatible chat exports.
@@ -36,10 +38,6 @@ WebAI Vault exists to make that data controllable. It reuses the existing authen
 
 ## Screenshots
 
-The ChatGPT userscript provides export actions, cloud storage configuration, and backup history inside the ChatGPT web page.
-
-![ChatGPT web exporter UI](images/plugin.png)
-
 Single generated images are displayed as media cards in the local reader.
 
 ![Single generated image in local reader](images/single-image.png)
@@ -67,9 +65,104 @@ Multiple generated images are displayed in a grid. Prompt shortcut buttons above
     └── chatgpt-exporter-enhanced.test.js
 ```
 
-## Quick Start
+## Complete Usage Flow
 
-Start the local reader:
+Follow this order for the first setup. Do not start the local reader first and expect data to appear; the reader only reads JSON backups that have already been exported.
+
+### 1. Install a Userscript Manager
+
+Install Tampermonkey, Violentmonkey, or another Userscript manager. The steps below use Tampermonkey as the example.
+
+After installation, open the browser extension management page and confirm that Tampermonkey is enabled.
+
+### 2. Import the Export Script and Enable Execution Permissions
+
+1. Open the Tampermonkey dashboard.
+2. Create a new script.
+3. Delete the default template.
+4. Paste the full content of `scripts/chatgpt-exporter-enhanced.js`.
+5. Save the script.
+
+Current match rules:
+
+```text
+https://chatgpt.com/*
+https://chat.openai.com/*
+```
+
+Tampermonkey or the browser may not grant execution permissions by default. Check both layers:
+
+- Browser extension permission: open Tampermonkey extension details and allow site access to `chatgpt.com`, `chat.openai.com`, or all websites.
+- Userscript permission: make sure the script is enabled and the header still contains `@grant GM_xmlhttpRequest`, `@grant GM_setValue`, `@grant GM_getValue`, and `@connect *`.
+
+If the script has no execution permission, refreshing ChatGPT will not show the export entry.
+
+Supporting another AI web product requires a new web adapter that can output WebAI Vault-compatible export packages and identity metadata.
+
+The exporter provides export actions, cloud storage configuration, and cloud backup history inside the ChatGPT web page:
+
+![ChatGPT web exporter UI](images/plugin.png)
+
+### 3. Open the AI Web App and Configure Cloud Connectivity
+
+1. Open `https://chatgpt.com/`.
+2. Refresh the page.
+3. Confirm that the WebAI Vault / Export Conversations entry appears in the lower-right area.
+4. Open “Cloud Storage Configuration (OSS / COS)” from the exporter dialog.
+5. Fill in provider, AccessKey ID, AccessKey Secret, Bucket, Region, Endpoint, and path prefix.
+6. Click the connection test button.
+
+After the connection test passes, the browser script can communicate with OSS/COS. If it fails, check:
+
+- Bucket, Region, and Endpoint match.
+- AK/SK has write permission for the target prefix.
+- OSS/COS CORS allows `PUT`, `GET`, and `OPTIONS`.
+- CORS allows `Authorization` and `Content-Type`; OSS also needs `Date`.
+
+### 4. Test Single-Page Export
+
+Before running a full backup, open any specific conversation page and test current-conversation export.
+
+Recommended first test: “current conversation cloud-image JSON export”.
+
+- On success, the browser downloads one JSON file for the current conversation.
+- If the conversation contains generated images or attachments, the script attempts to upload them to OSS/COS and writes cloud resource URLs back into the JSON.
+- The browser console prints resource discovery, download, and upload diagnostics.
+
+If single-page export fails, do not run a full backup yet. Fix login state, cloud settings, CORS, or resource download permissions based on the console error first.
+
+### 5. Run Batch Export and Move JSON into the Data Directory
+
+After single-page export works, run personal-space or team-space export.
+
+Manual export downloads a JSON file, for example:
+
+```text
+06-01-chatgpt_personal_backup_user_at_example.com-4.json
+```
+
+Move the downloaded JSON into the local reader data directory:
+
+```text
+data/backup/ai/chatgpt-export/
+```
+
+Create the directory if it does not exist:
+
+```powershell
+New-Item -ItemType Directory -Force "data/backup/ai/chatgpt-export"
+```
+
+Notes:
+
+- Manual backup downloads local JSON and also syncs to cloud when cloud storage is configured.
+- Automatic backup uploads to cloud only and does not download a local file from the ChatGPT web page.
+- The local reader now supports automatic cloud sync. After OSS/COS is configured under “System Settings → Cloud Storage”, opening or refreshing the reader automatically downloads cloud JSON backups into `data/backup/ai/chatgpt-export/` and rebuilds the account libraries.
+- Manually placing JSON files in this directory is still supported as an offline fallback or when cloud configuration is unavailable.
+
+### 6. Start the Local Reader
+
+Run from the project root:
 
 ```powershell
 node "html/server.js"
@@ -90,21 +183,25 @@ node "html/server.js"
 
 If the port is already in use, an existing reader service may already be running. Open the current port directly or start a new service on another port.
 
-## Install the ChatGPT Export Script
+After startup, the local server attempts cloud sync when the account list is loaded:
 
-1. Install Tampermonkey, Violentmonkey, or another Userscript manager.
-2. Create a new script and paste `scripts/chatgpt-exporter-enhanced.js`.
-3. Open `https://chatgpt.com/` or `https://chat.openai.com/`.
-4. The exporter entry will be injected into the lower-right area of the page.
+- It uses the currently active OSS/COS configuration from “System Settings → Cloud Storage”.
+- It scans `.json` backups under the cloud prefix `backup/ai/chatgpt-export/`.
+- Cloud JSON files are downloaded into local `data/backup/ai/chatgpt-export/` and then merged through the existing account-library aggregation flow.
+- Existing local JSON files with the same size are skipped.
+- Repeated refreshes within 60 seconds reuse the sync cache instead of scanning cloud storage again.
+- Cloud sync failures do not block local reading. The page shows a toast and continues with existing local data.
 
-Current match rules:
+### 7. Open the Web UI and Use It
 
-```text
-https://chatgpt.com/*
-https://chat.openai.com/*
-```
+In the local reader:
 
-Supporting another AI web product requires a new web adapter that can output WebAI Vault-compatible export packages and identity metadata.
+1. Select a platform/account library.
+2. Search or open historical conversations.
+3. View Markdown, code blocks, web citations, generated images, and attachment resources.
+4. Configure an OpenAI-compatible model service in system settings.
+5. Run prompt shortcuts for summarization, rewriting, article generation, or other local follow-up workflows.
+6. Continue a conversation. New local content is written back into the local account library and preserved when later cloud backups are merged.
 
 ## Export and Backup Model
 
@@ -118,6 +215,7 @@ Manual and automatic backups differ intentionally:
 
 - Manual backup downloads a local JSON file. If cloud storage is configured, it also syncs one cloud copy immediately.
 - Automatic backup uploads to cloud only and does not download a local file.
+- The local reader automatically syncs cloud JSON backups back into the raw local export directory before rebuilding account libraries.
 - Automatic backup checks are spaced by `24 / dailyLimit` hours and do not repeatedly upload multiple backups within the same hour.
 - Manual and automatic backups share the same filename rule and version sequence.
 
@@ -376,11 +474,14 @@ No. The reader preserves local nodes marked as `local_html_reader` when merging 
 
 ## Before Publishing as Open Source
 
-- Confirm the final project name, license, and repository URL.
 - Remove real personal export data.
 - Keep `data/backup/` and `data/localized/` out of version control.
 - Provide sanitized sample data or minimal fixtures.
 - Add contribution guidelines for new platform adapters and their data contract.
+
+## Acknowledgements
+
+The early ChatGPT web export adapter in WebAI Vault referenced the Userscript injection and ChatGPT conversation export ideas from [huhusmang/ChatGPT-Exporter](https://github.com/huhusmang/ChatGPT-Exporter). WebAI Vault has since been rebuilt as an independent system for multi-AI web export, local multi-account reading, cloud backup, image and attachment preservation, and local continuation merging.
 
 ## License
 

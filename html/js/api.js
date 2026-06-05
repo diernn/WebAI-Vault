@@ -13,6 +13,7 @@ export async function requestJson(url, options = {}) {
 
 export const api = {
   listExports: () => requestJson('/api/exports'),
+  syncCloudExports: () => requestJson('/api/cloud-sync', { method: 'POST' }),
   listConversations: (file) => requestJson(`/api/conversations?file=${encodeURIComponent(file)}`),
   loadConversation: (file, path) => requestJson(`/api/conversation?file=${encodeURIComponent(file)}&path=${encodeURIComponent(path)}`),
   saveTurn: (payload) => requestJson('/api/save-turn', {

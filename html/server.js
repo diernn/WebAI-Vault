@@ -1,4 +1,5 @@
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -10,6 +11,10 @@ const LOCALIZED_DIR = path.join(ROOT_DIR, 'data', 'localized');
 const SYSTEM_SETTINGS_PATH = path.join(LOCALIZED_DIR, 'system-settings.json');
 const PROMPT_DIR = path.join(HTML_DIR, 'promts');
 const PORT = Number(process.env.PORT || 8787);
+const DEFAULT_CLOUD_EXPORT_PREFIX = 'backup/ai/chatgpt-export';
+const CLOUD_SYNC_MIN_INTERVAL_MS = 60 * 1000;
+let lastCloudSyncAt = 0;
+let lastCloudSyncResult = { ok: true, skipped: true, reason: 'not_started' };
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -129,6 +134,7 @@ function defaultSystemSettings() {
         bucket: '',
         region: '',
         endpoint: '',
+        pathPrefix: DEFAULT_CLOUD_EXPORT_PREFIX,
         signedUrlExpires: 3600,
     };
     return {
@@ -153,6 +159,7 @@ function normalizeCloudStorageConfig(raw) {
         ...fallback,
         ...(raw || {}),
         signedUrlExpires: Math.max(60, Math.min(7 * 24 * 3600, Number(raw?.signedUrlExpires || fallback.signedUrlExpires))),
+        pathPrefix: String(raw?.pathPrefix || fallback.pathPrefix || DEFAULT_CLOUD_EXPORT_PREFIX).replace(/^\/+|\/+$/g, ''),
     };
 }
 
@@ -170,6 +177,7 @@ function normalizeSystemSettings(raw) {
             bucket: rawCloud.bucket,
             region: rawCloud.region,
             endpoint: rawCloud.endpoint,
+            pathPrefix: rawCloud.pathPrefix,
             signedUrlExpires: rawCloud.signedUrlExpires,
         }
         : null;
@@ -231,6 +239,16 @@ function getObjectKeyFromCloudUrl(urlValue) {
     }
 }
 
+function getCloudBaseUrl(cfg) {
+    if (cfg.endpoint) return cfg.endpoint.replace(/\/+$/, '');
+    if (cfg.provider === 'cos') return `https://${cfg.bucket}.cos.${cfg.region}.myqcloud.com`;
+    return `https://${cfg.bucket}.oss-${cfg.region}.aliyuncs.com`;
+}
+
+function buildCloudObjectUrl(cfg, objectKey) {
+    return `${getCloudBaseUrl(cfg)}/${String(objectKey || '').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`;
+}
+
 function isCloudUrlForConfig(urlValue, cfg) {
     try {
         const url = new URL(urlValue);
@@ -283,6 +301,191 @@ function signCloudReadUrl(urlValue, cloudConfig = null) {
     if (!objectKey) return urlValue;
     if (cfg.provider === 'cos') return signCosReadUrl(cfg, urlValue, objectKey);
     return signOssReadUrl(cfg, urlValue, objectKey);
+}
+
+function xmlDecode(value) {
+    return String(value || '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+}
+
+function getXmlTagValue(xml, tagName) {
+    const match = String(xml || '').match(new RegExp(`<${tagName}>([\\s\\S]*?)<\\/${tagName}>`, 'i'));
+    return match ? xmlDecode(match[1]) : '';
+}
+
+function parseCloudListObjectsXml(xml) {
+    const text = String(xml || '');
+    const objects = [];
+    const contentPattern = /<Contents>([\s\S]*?)<\/Contents>/gi;
+    let match;
+    while ((match = contentPattern.exec(text))) {
+        const item = match[1];
+        const key = getXmlTagValue(item, 'Key');
+        if (!key) continue;
+        objects.push({
+            key,
+            size: Number(getXmlTagValue(item, 'Size') || 0),
+            lastModified: getXmlTagValue(item, 'LastModified'),
+        });
+    }
+    return {
+        objects,
+        isTruncated: /^true$/i.test(getXmlTagValue(text, 'IsTruncated')),
+        nextContinuationToken: getXmlTagValue(text, 'NextContinuationToken'),
+    };
+}
+
+function cloudHttpRequest(urlValue, { headers = {}, method = 'GET' } = {}) {
+    return new Promise((resolve, reject) => {
+        const url = new URL(urlValue);
+        const transport = url.protocol === 'http:' ? http : https;
+        const req = transport.request(url, { method, headers }, response => {
+            const chunks = [];
+            response.on('data', chunk => chunks.push(chunk));
+            response.on('end', () => {
+                const body = Buffer.concat(chunks);
+                if (response.statusCode < 200 || response.statusCode >= 300) {
+                    reject(new Error(`云端请求失败 (${response.statusCode})：${body.toString('utf8').slice(0, 240)}`));
+                    return;
+                }
+                resolve({ body, headers: response.headers, statusCode: response.statusCode });
+            });
+        });
+        req.on('error', reject);
+        req.setTimeout(60000, () => {
+            req.destroy(new Error('云端请求超时'));
+        });
+        req.end();
+    });
+}
+
+function buildOssCanonicalResource(cfg, urlValue) {
+    const url = new URL(urlValue);
+    return `/${cfg.bucket}${url.pathname}`;
+}
+
+function buildOssListRequest(cfg, continuationToken = '') {
+    const url = new URL(getCloudBaseUrl(cfg));
+    url.searchParams.set('list-type', '2');
+    url.searchParams.set('prefix', `${String(cfg.pathPrefix || DEFAULT_CLOUD_EXPORT_PREFIX).replace(/^\/+|\/+$/g, '')}/`);
+    url.searchParams.set('max-keys', '1000');
+    if (continuationToken) url.searchParams.set('continuation-token', continuationToken);
+    const date = new Date().toUTCString();
+    const stringToSign = `GET\n\n\n${date}\n${buildOssCanonicalResource(cfg, url.toString())}`;
+    return {
+        url: url.toString(),
+        headers: {
+            Date: date,
+            Authorization: `OSS ${cfg.accessKeyId}:${hmacSha1Base64(cfg.accessKeySecret, stringToSign)}`,
+        },
+    };
+}
+
+function buildCosAuthorization(cfg, method, urlValue) {
+    const url = new URL(urlValue);
+    const now = Math.floor(Date.now() / 1000);
+    const expire = now + Math.max(60, Number(cfg.signedUrlExpires || 3600));
+    const keyTime = `${now};${expire}`;
+    const signKeyHex = hmacSha1Hex(cfg.accessKeySecret, keyTime);
+    const sortedQueryEntries = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const canonicalQuery = sortedQueryEntries
+        .map(([key, value]) => `${encodeURIComponent(key).toLowerCase()}=${encodeURIComponent(value).toLowerCase()}`)
+        .join('&');
+    const queryList = sortedQueryEntries.map(([key]) => key.toLowerCase()).join(';');
+    const headerList = 'host';
+    const httpString = `${method.toLowerCase()}\n${url.pathname || '/'}\n${canonicalQuery}\nhost=${url.host}\n`;
+    const httpStringHash = crypto.createHash('sha1').update(httpString).digest('hex');
+    const stringToSign = `sha1\n${keyTime}\n${httpStringHash}\n`;
+    return `q-sign-algorithm=sha1&q-ak=${cfg.accessKeyId}&q-sign-time=${keyTime}&q-key-time=${keyTime}&q-header-list=${headerList}&q-url-param-list=${queryList}&q-signature=${hmacSha1Hex(signKeyHex, stringToSign)}`;
+}
+
+function buildCosListRequest(cfg, continuationToken = '') {
+    const url = new URL(getCloudBaseUrl(cfg));
+    url.searchParams.set('list-type', '2');
+    url.searchParams.set('prefix', `${String(cfg.pathPrefix || DEFAULT_CLOUD_EXPORT_PREFIX).replace(/^\/+|\/+$/g, '')}/`);
+    url.searchParams.set('max-keys', '1000');
+    if (continuationToken) url.searchParams.set('continuation-token', continuationToken);
+    return {
+        url: url.toString(),
+        headers: {
+            Host: url.host,
+            Authorization: buildCosAuthorization(cfg, 'GET', url.toString()),
+        },
+    };
+}
+
+async function listCloudExportObjects(cfg) {
+    const objects = [];
+    let continuationToken = '';
+    for (let page = 0; page < 20; page += 1) {
+        const request = cfg.provider === 'cos'
+            ? buildCosListRequest(cfg, continuationToken)
+            : buildOssListRequest(cfg, continuationToken);
+        const response = await cloudHttpRequest(request.url, { headers: request.headers });
+        const parsed = parseCloudListObjectsXml(response.body.toString('utf8'));
+        objects.push(...parsed.objects.filter(item => item.key.endsWith('.json')));
+        if (!parsed.isTruncated || !parsed.nextContinuationToken) break;
+        continuationToken = parsed.nextContinuationToken;
+    }
+    return objects;
+}
+
+function getLocalExportPathForObjectKey(cfg, objectKey) {
+    const prefix = `${String(cfg.pathPrefix || DEFAULT_CLOUD_EXPORT_PREFIX).replace(/^\/+|\/+$/g, '')}/`;
+    const relativeKey = String(objectKey || '').startsWith(prefix)
+        ? String(objectKey).slice(prefix.length)
+        : path.basename(objectKey || '');
+    return safeResolve(EXPORT_DIR, relativeKey);
+}
+
+async function downloadCloudObjectToLocal(cfg, object) {
+    const localPath = getLocalExportPathForObjectKey(cfg, object.key);
+    if (fs.existsSync(localPath)) {
+        const stat = fs.statSync(localPath);
+        if (!object.size || stat.size === object.size) {
+            return { status: 'skipped', key: object.key, localPath };
+        }
+    }
+    const signedUrl = signCloudReadUrl(buildCloudObjectUrl(cfg, object.key), cfg);
+    const response = await cloudHttpRequest(signedUrl);
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    fs.writeFileSync(localPath, response.body);
+    return { status: 'downloaded', key: object.key, localPath, bytes: response.body.length };
+}
+
+async function syncCloudExportsToLocal({ force = false } = {}) {
+    const now = Date.now();
+    if (!force && lastCloudSyncAt && now - lastCloudSyncAt < CLOUD_SYNC_MIN_INTERVAL_MS) {
+        return { ...lastCloudSyncResult, cached: true, downloaded: 0 };
+    }
+    const cfg = getActiveCloudStorageConfig();
+    if (!isCompleteCloudStorageConfig(cfg)) {
+        lastCloudSyncResult = { ok: true, skipped: true, reason: 'cloud_not_configured' };
+        lastCloudSyncAt = Date.now();
+        return lastCloudSyncResult;
+    }
+    try {
+        const objects = await listCloudExportObjects(cfg);
+        const results = [];
+        for (const object of objects) {
+            results.push(await downloadCloudObjectToLocal(cfg, object));
+        }
+        lastCloudSyncResult = {
+            ok: true,
+            provider: cfg.provider,
+            objectCount: objects.length,
+            downloaded: results.filter(item => item.status === 'downloaded').length,
+            skipped: results.filter(item => item.status === 'skipped').length,
+        };
+    } catch (error) {
+        lastCloudSyncResult = { ok: false, error: error.message };
+    }
+    lastCloudSyncAt = Date.now();
+    return lastCloudSyncResult;
 }
 
 function isLocalReaderNode(node) {
@@ -821,7 +1024,12 @@ async function proxySseChat(res, body) {
 async function routeApi(req, res, pathname) {
     try {
         if (req.method === 'GET' && pathname === '/api/exports') {
-            return sendJson(res, 200, { files: refreshLocalizedLibraries() });
+            const sync = await syncCloudExportsToLocal();
+            return sendJson(res, 200, { files: refreshLocalizedLibraries(), sync });
+        }
+        if (req.method === 'POST' && pathname === '/api/cloud-sync') {
+            const sync = await syncCloudExportsToLocal({ force: true });
+            return sendJson(res, 200, { ok: sync.ok !== false, sync, files: refreshLocalizedLibraries() });
         }
         if (req.method === 'GET' && pathname === '/api/conversations') {
             const url = new URL(req.url, 'http://localhost');
@@ -936,6 +1144,9 @@ module.exports = {
     sendDataUrlAsset,
     normalizeSystemSettings,
     signCloudReadUrl,
+    parseCloudListObjectsXml,
+    getLocalExportPathForObjectKey,
+    syncCloudExportsToLocal,
     writeSystemSettings,
     readSystemSettings,
     createServer,

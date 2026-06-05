@@ -6,6 +6,8 @@
 
 [English README](docs/README.en.md)
 
+仓库地址：[https://github.com/diernn/WebAI-Vault/](https://github.com/diernn/WebAI-Vault/)
+
 WebAI Vault 是一个面向 AI 网页产品的会话导出、本地化归档与多帐号阅读系统。
 
 当前版本优先实现 ChatGPT 网页端适配，但项目边界不是“ChatGPT 导出器”。核心目标是把不同 AI 网页产品中的会话、图片、附件和后续本地补充内容，整理成可长期保存、可搜索、可阅读、可继续处理的本地知识资产。后续可以通过新增网页适配器支持 Claude、Gemini、DeepSeek、Kimi、通用 OpenAI-compatible 聊天记录等来源。
@@ -53,9 +55,104 @@ AI 平台里的会话不是天然属于本地数据。帐号风控、误封、�
     └── chatgpt-exporter-enhanced.test.js
 ```
 
-## 快速开始
+## 完整使用流程
 
-启动本地阅读器：
+第一次使用建议按下面顺序操作。不要先启动阅读器找数据；本地阅读器只读取已经导出的 JSON 备份。
+
+### 1. 安装油猴
+
+安装 Tampermonkey、Violentmonkey 或同类 Userscript 管理器。下面以 Tampermonkey 为例。
+
+安装完成后，在浏览器扩展管理页确认 Tampermonkey 已启用。
+
+### 2. 导入导出脚本并开启执行权限
+
+1. 打开 Tampermonkey 管理面板。
+2. 新建脚本。
+3. 删除默认模板内容。
+4. 粘贴 `scripts/chatgpt-exporter-enhanced.js` 的完整内容。
+5. 保存脚本。
+
+脚本当前声明的匹配范围：
+
+```text
+https://chatgpt.com/*
+https://chat.openai.com/*
+```
+
+油猴或浏览器默认可能不会给脚本执行权限，需要检查两层设置：
+
+- 浏览器扩展权限：进入 Tampermonkey 的扩展详情页，将“站点访问权限”设置为允许访问 `chatgpt.com`、`chat.openai.com`，或允许访问所有网站。
+- Userscript 权限：确认脚本处于启用状态，且脚本头部保留 `@grant GM_xmlhttpRequest`、`@grant GM_setValue`、`@grant GM_getValue`、`@connect *`。
+
+如果脚本没有执行权限，刷新 ChatGPT 页面后不会出现导出入口。
+
+如果要适配其他 AI 网页，需要新增对应平台的 Userscript 适配器，复用导出包结构和本地阅读器聚合逻辑。
+
+导出脚本在 ChatGPT 网页中提供导出、云存储配置和云端备份历史入口：
+
+![ChatGPT 网页导出插件界面](docs/images/plugin.png)
+
+### 3. 打开 AI 对话网页并配置云端通信
+
+1. 打开 `https://chatgpt.com/`。
+2. 刷新页面。
+3. 页面右下角出现 WebAI Vault / Export Conversations 导出入口。
+4. 打开导出弹窗里的“云存储配置（OSS / COS）”。
+5. 填写云服务商、AccessKey ID、AccessKey Secret、Bucket、Region、Endpoint 和存储路径前缀。
+6. 点击“测试连接”。
+
+测试连接通过后，说明浏览器脚本可以和 OSS/COS 通信。若测试失败，优先检查：
+
+- Bucket、Region、Endpoint 是否匹配。
+- AK/SK 是否有目标路径写入权限。
+- OSS/COS CORS 是否允许 `PUT`、`GET`、`OPTIONS`。
+- CORS 是否允许 `Authorization`、`Content-Type`，OSS 还需要允许 `Date`。
+
+### 4. 测试单页面导出
+
+正式批量备份前，先打开任意一个具体对话页面，执行当前对话导出测试。
+
+推荐先测试“当前对话云端图片版 JSON 导出”：
+
+- 成功后，浏览器会下载一份当前对话 JSON。
+- 如果该会话包含生图或附件，脚本会尝试把图片/附件上传到 OSS/COS，并把云端资源 URL 写回 JSON。
+- 控制台会输出资源发现、下载、上传的调试信息。
+
+如果单页面导出失败，先不要跑全量备份。应先根据控制台错误修复登录态、云端配置、CORS 或资源下载权限。
+
+### 5. 批量导出并放入本地数据目录
+
+单页面导出测试通过后，再执行个人空间或团队空间导出。
+
+手动导出会下载一个 JSON 文件，文件名类似：
+
+```text
+06-01-chatgpt_personal_backup_user_at_example.com-4.json
+```
+
+将下载得到的 JSON 放到本地阅读器的数据目录：
+
+```text
+data/backup/ai/chatgpt-export/
+```
+
+如果目录不存在，先创建：
+
+```powershell
+New-Item -ItemType Directory -Force "data/backup/ai/chatgpt-export"
+```
+
+说明：
+
+- 手动备份会下载本地 JSON，并在云端配置完整时同步上传云端。
+- 自动备份只上传云端，不在 ChatGPT 网页端下载本地文件。
+- 本地阅读器已支持云端自动同步：只要在阅读器“系统设置 → 云存储配置”中填好 OSS/COS，打开或刷新阅读器时会自动拉取云端 JSON 到 `data/backup/ai/chatgpt-export/` 并整合帐号库。
+- 手动把 JSON 放入目录仍然可用，主要用于离线场景或云端配置不可用时的兜底。
+
+### 6. 启动本地阅读器
+
+在项目根目录执行：
 
 ```powershell
 node "html/server.js"
@@ -76,25 +173,25 @@ node "html/server.js"
 
 如果端口已占用，说明可能已有阅读器服务在运行。可以直接访问当前端口，或换端口启动新实例。
 
-## 安装 ChatGPT 导出脚本
+启动后，本地服务会在读取帐号列表时尝试执行一次云端同步：
 
-1. 安装 Tampermonkey、Violentmonkey 或同类 Userscript 管理器。
-2. 新建脚本，粘贴 `scripts/chatgpt-exporter-enhanced.js`。
-3. 打开 `https://chatgpt.com/` 或 `https://chat.openai.com/`。
-4. 页面右下角会注入导出入口。
+- 使用“系统设置 → 云存储配置”中当前启用的 OSS/COS 配置。
+- 默认扫描云端 `backup/ai/chatgpt-export/` 前缀下的 `.json` 备份。
+- 云端 JSON 会下载到本地 `data/backup/ai/chatgpt-export/`，并复用现有帐号库聚合逻辑自动整合。
+- 本地已存在且大小一致的 JSON 会跳过，避免重复下载。
+- 60 秒内重复刷新会复用同步缓存，避免每次刷新都扫描云端。
+- 云端同步失败不会阻塞本地阅读，页面会显示提示，并继续读取已有本地数据。
 
-脚本当前声明的匹配范围：
+### 7. 打开网页并开始使用
 
-```text
-https://chatgpt.com/*
-https://chat.openai.com/*
-```
+打开本地阅读器后：
 
-如果要适配其他 AI 网页，需要新增对应平台的 Userscript 适配器，复用导出包结构和本地阅读器聚合逻辑。
-
-导出脚本在 ChatGPT 网页中提供导出、云存储配置和云端备份历史入口：
-
-![ChatGPT 网页导出插件界面](docs/images/plugin.png)
+1. 选择平台 / 帐号本地库。
+2. 搜索或打开历史会话。
+3. 查看 Markdown、代码块、联网引用、生图结果和附件资源。
+4. 在系统设置中配置 OpenAI-compatible 模型服务。
+5. 使用快捷提示词对当前会话执行总结、改写、文章生成等二次处理。
+6. 继续对话，本地新增内容会写回本地帐号库，并在后续聚合云端备份时保留。
 
 ## 导出与备份模型
 
@@ -108,6 +205,7 @@ WebAI Vault 区分三类数据：
 
 - 手动备份会下载一份本地 JSON 文件；如果云存储配置完整，会同时同步一份云端备份。
 - 自动备份只上传云端，不下载本地文件。
+- 本地阅读器会把云端 JSON 自动同步回本地原始导出目录，再参与帐号库聚合。
 - 自动备份按 `24 / dailyLimit` 小时滚动检查，不会在同一小时内连续补传多份。
 - 手动和自动使用同一文件命名规则与版本序号，避免本地文件和云端对象命名不一致。
 
@@ -374,11 +472,14 @@ SSE 流式
 
 ## 开源前建议
 
-- 确认项目最终名称、许可证和仓库地址。
 - 移除或清理真实个人导出数据。
 - 在 `.gitignore` 中保持 `data/backup/`、`data/localized/` 不入库。
 - 提供脱敏示例数据或最小 fixture。
 - 补充贡献指南，明确新平台适配器的数据契约。
+
+## 致谢
+
+WebAI Vault 的 ChatGPT 网页导出适配器早期参考了 [huhusmang/ChatGPT-Exporter](https://github.com/huhusmang/ChatGPT-Exporter) 的 Userscript 注入和 ChatGPT 会话导出思路。当前项目已重构为面向多 AI 网页、本地多帐号阅读、云端备份、图片/附件资源保存和本地续聊合并的独立系统。
 
 ## License
 
