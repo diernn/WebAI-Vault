@@ -7,6 +7,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const HTML_DIR = __dirname;
 const EXPORT_DIR = path.join(ROOT_DIR, 'data', 'backup', 'ai', 'chatgpt-export');
 const LOCALIZED_DIR = path.join(ROOT_DIR, 'data', 'localized');
+const SYSTEM_SETTINGS_PATH = path.join(LOCALIZED_DIR, 'system-settings.json');
 const PROMPT_DIR = path.join(HTML_DIR, 'promts');
 const PORT = Number(process.env.PORT || 8787);
 
@@ -118,6 +119,115 @@ function getConversationTime(conversation) {
 
 function cloneJson(value) {
     return JSON.parse(JSON.stringify(value));
+}
+
+function defaultSystemSettings() {
+    return {
+        responseMode: 'sse',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: '',
+        model: 'gpt-4o-mini',
+        cloudStorage: {
+            enabled: false,
+            provider: 'oss',
+            accessKeyId: '',
+            accessKeySecret: '',
+            bucket: '',
+            region: '',
+            endpoint: '',
+            signedUrlExpires: 3600,
+        },
+    };
+}
+
+function normalizeSystemSettings(raw) {
+    const fallback = defaultSystemSettings();
+    const cloud = { ...fallback.cloudStorage, ...(raw?.cloudStorage || {}) };
+    cloud.provider = cloud.provider === 'cos' ? 'cos' : 'oss';
+    cloud.signedUrlExpires = Math.max(60, Math.min(7 * 24 * 3600, Number(cloud.signedUrlExpires || 3600)));
+    return {
+        ...fallback,
+        ...(raw || {}),
+        cloudStorage: cloud,
+    };
+}
+
+function readSystemSettings() {
+    try {
+        if (!fs.existsSync(SYSTEM_SETTINGS_PATH)) return defaultSystemSettings();
+        return normalizeSystemSettings(JSON.parse(fs.readFileSync(SYSTEM_SETTINGS_PATH, 'utf8')));
+    } catch (_) {
+        return defaultSystemSettings();
+    }
+}
+
+function writeSystemSettings(settings) {
+    const normalized = normalizeSystemSettings(settings);
+    fs.mkdirSync(path.dirname(SYSTEM_SETTINGS_PATH), { recursive: true });
+    fs.writeFileSync(SYSTEM_SETTINGS_PATH, JSON.stringify(normalized, null, 2), 'utf8');
+    return normalized;
+}
+
+function hmacSha1Base64(key, data) {
+    return crypto.createHmac('sha1', key).update(data).digest('base64');
+}
+
+function hmacSha1Hex(key, data) {
+    return crypto.createHmac('sha1', key).update(data).digest('hex');
+}
+
+function isCompleteCloudStorageConfig(cfg) {
+    return !!(cfg?.enabled && cfg.accessKeyId && cfg.accessKeySecret && cfg.bucket);
+}
+
+function getObjectKeyFromCloudUrl(urlValue) {
+    try {
+        const url = new URL(urlValue);
+        return decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+    } catch (_) {
+        return '';
+    }
+}
+
+function signOssReadUrl(cfg, urlValue, objectKey) {
+    const expires = Math.floor(Date.now() / 1000) + Math.max(60, Number(cfg.signedUrlExpires || 3600));
+    const stringToSign = `GET\n\n\n${expires}\n/${cfg.bucket}/${objectKey}`;
+    const signature = hmacSha1Base64(cfg.accessKeySecret, stringToSign);
+    const url = new URL(urlValue);
+    url.searchParams.set('OSSAccessKeyId', cfg.accessKeyId);
+    url.searchParams.set('Expires', String(expires));
+    url.searchParams.set('Signature', signature);
+    return url.toString();
+}
+
+function signCosReadUrl(cfg, urlValue, objectKey) {
+    const now = Math.floor(Date.now() / 1000);
+    const expire = now + Math.max(60, Number(cfg.signedUrlExpires || 3600));
+    const keyTime = `${now};${expire}`;
+    const signKeyHex = hmacSha1Hex(cfg.accessKeySecret, keyTime);
+    const httpString = `get\n/${objectKey}\n\n\n`;
+    const httpStringHash = crypto.createHash('sha1').update(httpString).digest('hex');
+    const stringToSign = `sha1\n${keyTime}\n${httpStringHash}\n`;
+    const signature = hmacSha1Hex(signKeyHex, stringToSign);
+    const url = new URL(urlValue);
+    url.searchParams.set('q-sign-algorithm', 'sha1');
+    url.searchParams.set('q-ak', cfg.accessKeyId);
+    url.searchParams.set('q-sign-time', keyTime);
+    url.searchParams.set('q-key-time', keyTime);
+    url.searchParams.set('q-header-list', '');
+    url.searchParams.set('q-url-param-list', '');
+    url.searchParams.set('q-signature', signature);
+    return url.toString();
+}
+
+function signCloudReadUrl(urlValue, cloudConfig = null) {
+    if (!/^https?:\/\//i.test(String(urlValue || ''))) return urlValue || '';
+    const cfg = cloudConfig || readSystemSettings().cloudStorage;
+    if (!isCompleteCloudStorageConfig(cfg)) return urlValue;
+    const objectKey = getObjectKeyFromCloudUrl(urlValue);
+    if (!objectKey) return urlValue;
+    if (cfg.provider === 'cos') return signCosReadUrl(cfg, urlValue, objectKey);
+    return signOssReadUrl(cfg, urlValue, objectKey);
 }
 
 function isLocalReaderNode(node) {
@@ -335,11 +445,10 @@ function extractMediaItems(content) {
         .map(part => ({
             type: 'image',
             assetPointer: part.asset_pointer || '',
-            url: part.metadata?.local_export?.asset_path
-                ? `/api/export-asset?file=${encodeURIComponent(part.metadata.local_export.export_file || '')}&path=${encodeURIComponent(part.metadata.local_export.asset_path)}`
-                : (part.metadata?.asset_pointer_link || part.metadata?.watermarked_asset_pointer || ''),
+            url: getExportedMediaUrl(part),
             localStatus: part.metadata?.local_export?.status || '',
             localAssetPath: part.metadata?.local_export?.asset_path || '',
+            cloudImageUrl: part.metadata?.local_export?.cloud_image_url || '',
             width: part.width || part.metadata?.generation?.width || null,
             height: part.height || part.metadata?.generation?.height || null,
             sizeBytes: part.size_bytes || null,
@@ -347,6 +456,16 @@ function extractMediaItems(content) {
             orientation: part.metadata?.generation?.orientation || '',
             prompt: part.metadata?.dalle?.prompt || '',
         }));
+}
+
+function getExportedMediaUrl(part) {
+    const localExport = part.metadata?.local_export || {};
+    if (localExport.cloud_image_url) return signCloudReadUrl(localExport.cloud_image_url);
+    if (localExport.asset_url && /^https?:\/\//i.test(localExport.asset_url)) return signCloudReadUrl(localExport.asset_url);
+    if (localExport.asset_path) {
+        return `/api/export-asset?file=${encodeURIComponent(localExport.export_file || '')}&path=${encodeURIComponent(localExport.asset_path)}`;
+    }
+    return part.metadata?.asset_pointer_link || part.metadata?.watermarked_asset_pointer || '';
 }
 
 function extractContentReferences(message) {
@@ -658,6 +777,12 @@ async function routeApi(req, res, pathname) {
             const url = new URL(req.url, 'http://localhost');
             return sendJson(res, 200, { content: readPrompt(url.searchParams.get('id')) });
         }
+        if (req.method === 'GET' && pathname === '/api/system-settings') {
+            return sendJson(res, 200, readSystemSettings());
+        }
+        if (req.method === 'POST' && pathname === '/api/system-settings') {
+            return sendJson(res, 200, writeSystemSettings(await readJsonBody(req)));
+        }
         if (req.method === 'GET' && pathname === '/api/export-asset') {
             const url = new URL(req.url, 'http://localhost');
             const dataUrl = readExportAsset(url.searchParams.get('file'), url.searchParams.get('path'));
@@ -747,5 +872,9 @@ module.exports = {
     mergeConversations,
     buildLocalizedLibraries,
     sendDataUrlAsset,
+    normalizeSystemSettings,
+    signCloudReadUrl,
+    writeSystemSettings,
+    readSystemSettings,
     createServer,
 };
