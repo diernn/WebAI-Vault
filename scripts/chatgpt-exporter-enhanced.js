@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         ChatGPT Universal Exporter (Cloud Upload)
-// @version      2.2.2
+// @version      2.2.3
 // @description  支持 JSON & Markdown 导出，并可上传到阿里云 OSS / 腾讯云 COS（绕过 CSP，Web Crypto 签名）。
 // @author       huhu (cloud upload by Davis)
 // @match        https://chatgpt.com/*
@@ -156,13 +156,131 @@
         }
     }
 
+    function ensureExporterNoticeHost() {
+        let host = document.getElementById('chatgpt-exporter-notice-host');
+        if (host) return host;
+        host = document.createElement('div');
+        host.id = 'chatgpt-exporter-notice-host';
+        Object.assign(host.style, {
+            position: 'fixed',
+            top: '18px',
+            right: '18px',
+            zIndex: '100000',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            width: 'min(360px, calc(100vw - 36px))',
+            pointerEvents: 'none',
+            fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        });
+        document.body.appendChild(host);
+        return host;
+    }
+
+    function showExporterNotice(message, type = 'info', options = {}) {
+        const host = ensureExporterNoticeHost();
+        const card = document.createElement('div');
+        const titleMap = {
+            success: '完成',
+            error: '失败',
+            warning: '注意',
+            info: '提示',
+        };
+        const borderMap = {
+            success: '#0d0d0d',
+            error: '#404040',
+            warning: '#737373',
+            info: '#d9d9d9',
+        };
+        card.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        Object.assign(card.style, {
+            pointerEvents: 'auto',
+            background: '#fff',
+            color: '#0d0d0d',
+            border: `1px solid ${borderMap[type] || borderMap.info}`,
+            borderLeft: `4px solid ${borderMap[type] || '#0d0d0d'}`,
+            borderRadius: '10px',
+            boxShadow: '0 14px 36px rgba(0,0,0,.18)',
+            padding: '12px 14px',
+            transform: 'translateY(-6px)',
+            opacity: '0',
+            transition: 'opacity .16s ease, transform .16s ease',
+        });
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
+            <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${escapeHtml(titleMap[type] || titleMap.info)}</div>
+                <div style="font-size:13px;line-height:1.5;color:#3f3f3f;white-space:pre-wrap;word-break:break-word;">${escapeHtml(message)}</div>
+            </div>
+            <button type="button" aria-label="关闭提示" style="border:0;background:transparent;color:#737373;font-size:18px;line-height:1;cursor:pointer;padding:0 2px;">×</button>
+        </div>`;
+        const remove = () => {
+            card.style.opacity = '0';
+            card.style.transform = 'translateY(-6px)';
+            setTimeout(() => card.remove(), 180);
+        };
+        card.querySelector('button').onclick = remove;
+        host.appendChild(card);
+        requestAnimationFrame(() => {
+            card.style.opacity = '1';
+            card.style.transform = 'translateY(0)';
+        });
+        const duration = Number(options.duration || (type === 'error' ? 7000 : 4200));
+        if (duration > 0) setTimeout(remove, duration);
+        return card;
+    }
+
+    function showExporterConfirm(message, options = {}) {
+        return new Promise(resolve => {
+            const overlay = document.createElement('div');
+            overlay.id = 'chatgpt-exporter-confirm-overlay';
+            Object.assign(overlay.style, {
+                position: 'fixed',
+                inset: '0',
+                zIndex: '100001',
+                background: 'rgba(0,0,0,.45)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '20px',
+                fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            });
+            const dialog = document.createElement('div');
+            Object.assign(dialog.style, {
+                width: 'min(420px, 100%)',
+                background: '#fff',
+                color: '#0d0d0d',
+                border: '1px solid #d9d9d9',
+                borderRadius: '12px',
+                boxShadow: '0 20px 60px rgba(0,0,0,.28)',
+                padding: '20px',
+                boxSizing: 'border-box',
+            });
+            dialog.innerHTML = `<h2 style="margin:0 0 10px;font-size:17px;font-weight:750;">${escapeHtml(options.title || '确认操作')}</h2>
+                <p style="margin:0;color:#3f3f3f;font-size:14px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(message)}</p>
+                <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;">
+                    <button id="exporter-confirm-cancel" type="button" style="padding:9px 14px;border:1px solid #d9d9d9;border-radius:8px;background:#fff;color:#0d0d0d;cursor:pointer;">${escapeHtml(options.cancelText || '取消')}</button>
+                    <button id="exporter-confirm-ok" type="button" style="padding:9px 14px;border:1px solid #0d0d0d;border-radius:8px;background:#0d0d0d;color:#fff;cursor:pointer;font-weight:650;">${escapeHtml(options.okText || '确认')}</button>
+                </div>`;
+            const close = (value) => {
+                overlay.remove();
+                resolve(value);
+            };
+            dialog.querySelector('#exporter-confirm-cancel').onclick = () => close(false);
+            dialog.querySelector('#exporter-confirm-ok').onclick = () => close(true);
+            overlay.onclick = (event) => { if (event.target === overlay) close(false); };
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+            dialog.querySelector('#exporter-confirm-ok').focus();
+        });
+    }
+
     async function ensureAccessToken() {
         if (accessToken) return accessToken;
         try {
             const session = await (await fetch('/api/auth/session?unstable_client=true')).json();
             if (session.accessToken) { accessToken = session.accessToken; return accessToken; }
         } catch (_) {}
-        alert('无法获取 Access Token。请刷新页面或打开任意一个对话后再试。');
+        showExporterNotice('无法获取 Access Token。请刷新页面或打开任意一个对话后再试。', 'error');
         return null;
     }
 
@@ -1050,8 +1168,8 @@
 <style>
 body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.65;max-width:980px;margin:32px auto;padding:0 18px;color:#111827;background:#f9fafb}
 .message{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:14px 0}
-h1{font-size:26px}h2{font-size:14px;color:#0369a1;text-transform:uppercase}.text{white-space:pre-wrap}summary{cursor:pointer;color:#6b7280}
-code{background:#eef2ff;padding:2px 4px;border-radius:4px}
+h1{font-size:26px}h2{font-size:14px;color:#3f3f3f;text-transform:uppercase}.text{white-space:pre-wrap}summary{cursor:pointer;color:#6b7280}
+code{background:#f5f5f5;padding:2px 4px;border-radius:4px}
 </style>
 </head>
 <body>
@@ -1482,11 +1600,22 @@ ${messageHtml}
     // ============================================================
     // --- 导出流程核心逻辑 ---
     // ============================================================
-    async function addConversationExportEntries(convData, exportEntries, basePath, workspaceId, assetOptions) {
+    function getExportBaseName(mode, accountEmail, workspaceId) {
+        return mode === 'team'
+            ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
+            : `chatgpt_personal_backup_${accountEmail}`;
+    }
+
+    async function addConversationExportEntries(convData, exportEntries, basePath, workspaceId, assetOptions = {}) {
         const jsonName = generateUniqueFilename(convData);
         const mdName = generateMarkdownFilename(convData);
         const cleanBasePath = basePath ? `${basePath.replace(/\/$/, '')}/` : '';
-        await hydrateConversationResourceAssets(convData, exportEntries, basePath, workspaceId, assetOptions);
+        if (assetOptions.resourceMode === 'cloud' && assetOptions.cloudCfg && assetOptions.cloudObjectKey) {
+            const uploaded = await uploadConversationResourcesToCloud(convData, assetOptions.cloudCfg, assetOptions.cloudObjectKey, workspaceId, assetOptions);
+            if (Array.isArray(assetOptions.uploadedResources)) assetOptions.uploadedResources.push(...uploaded);
+        } else if (assetOptions.resourceMode === 'embedded') {
+            await hydrateConversationResourceAssets(convData, exportEntries, basePath, workspaceId, assetOptions);
+        }
         addExportFile(exportEntries, `${cleanBasePath}${jsonName}`, JSON.stringify(convData, null, 2));
         addExportFile(exportEntries, `${cleanBasePath}${mdName}`, convertConversationToMarkdown(convData));
     }
@@ -1511,15 +1640,14 @@ ${messageHtml}
         try {
             const exportEntries = [];
             const assetHashIndex = new Map();
+            const uploadedResources = [];
             const backupVersion = Number(batchNo || getNextBackupVersion(targetKey));
             const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
-            const baseName = mode === 'team'
-                ? `chatgpt_team_backup_${accountEmail}_${workspaceId || 'workspace'}`
-                : `chatgpt_personal_backup_${accountEmail}`;
+            const baseName = getExportBaseName(mode, accountEmail, workspaceId);
             const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', backupVersion);
-            const cloudAssetOptions = source === 'auto' && hasCompleteCloudConfig(cloudCfg)
-                ? { cloudCfg, cloudObjectKey: objectKey, assetHashIndex }
-                : { assetHashIndex };
+            const cloudAssetOptions = hasCompleteCloudConfig(cloudCfg)
+                ? { resourceMode: 'cloud', cloudCfg, cloudObjectKey: objectKey, assetHashIndex, uploadedResources }
+                : { resourceMode: 'none', assetHashIndex, uploadedResources };
 
             btn.textContent = '📂 获取项目外对话…';
             const orphanIds = await collectIds(btn, workspaceId, null, cloudCfg);
@@ -1556,7 +1684,7 @@ ${messageHtml}
                 btn.textContent = '☁️ 上传到云存储…';
                 const result = await cloudUpload(cloudCfg, objectKey, blob, 'application/json');
                 if (result.ok) {
-                    const imageAssets = source === 'auto' ? await uploadCloudImageAssets(cloudCfg, objectKey, exportEntries) : [];
+                    const imageAssets = uploadedResources.filter(item => item.status === 'cloud_uploaded');
                     const imageStats = getImageAssetExportStats(exportEntries);
                     appendCloudBackupHistory({
                         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -1575,23 +1703,23 @@ ${messageHtml}
                         accountEmail,
                         batchNo: backupVersion,
                         imageAssetCount: imageAssets.length,
-                        imageAssetFoundCount: imageStats.found,
+                        imageAssetFoundCount: uploadedResources.length || imageStats.found,
                         imageAssetEmbeddedCount: imageStats.embedded,
                     });
                     markBackupVersionUsed(targetKey, backupVersion);
                     markCloudBackupDone(targetKey, source);
-                    if (!silent) alert(`✅ 导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`);
+                    if (!silent) showExporterNotice(`导出完成！JSON 导出包已同步上传到${cloudCfg.provider === 'oss' ? '阿里云 OSS' : '腾讯云 COS'}。`, 'success');
                 } else {
-                    if (!silent) alert(`⚠️ ${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`);
+                    if (!silent) showExporterNotice(`${downloadLocal ? '本地 JSON 导出包已下载，但' : ''}云存储上传失败：${result.message}`, 'warning');
                 }
             } else {
-                if (!silent) alert(downloadLocal ? '✅ 导出完成！JSON 导出包已下载。' : '⚠️ 云存储配置不完整，自动备份已跳过。');
+                if (!silent) showExporterNotice(downloadLocal ? '导出完成！JSON 导出包已下载。' : '云存储配置不完整，自动备份已跳过。', downloadLocal ? 'success' : 'warning');
             }
 
             btn.textContent = '✅ 完成';
         } catch (e) {
             console.error('[ChatGPT Exporter] 导出错误:', e);
-            if (!silent) alert(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            if (!silent) showExporterNotice(`导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`, 'error');
             btn.textContent = '⚠️ Error';
         } finally {
             setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
@@ -1602,11 +1730,11 @@ ${messageHtml}
         const btn = getExportButton();
         const conversationId = options.conversationId || getCurrentConversationIdFromUrl();
         if (!conversationId) {
-            alert('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。');
+            showExporterNotice('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。', 'warning');
             return;
         }
         if (!window.JSZip) {
-            alert('JSZip 未加载，无法生成本页 ZIP。请刷新页面后重试。');
+            showExporterNotice('JSZip 未加载，无法生成本页 ZIP。请刷新页面后重试。', 'error');
             return;
         }
         btn.disabled = true;
@@ -1652,7 +1780,7 @@ ${messageHtml}
 
             convData.__current_page_export = {
                 exported_at: new Date().toISOString(),
-                source: options.source || 'current_page_test',
+                source: options.source || 'manual_current_zip',
                 page_url: location.href,
                 messages: pageMessages,
                 resources,
@@ -1665,7 +1793,9 @@ ${messageHtml}
             btn.textContent = '📦 生成 ZIP…';
             debug.log('zip generation start', { entryCount: zip.__rawEntries.length, method: 'store-zip-writer' });
             const blob = buildStoreZipBlob(zip.__rawEntries);
-            const filename = generateUniqueFilename(convData).replace(/\.json$/i, '.zip');
+            const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
+            const baseName = getExportBaseName(workspaceId ? 'team' : 'personal', accountEmail, workspaceId);
+            const filename = buildCloudObjectKey(loadCloudConfig(), baseName, 'zip', Date.now()).split('/').pop();
             downloadFile(blob, filename);
             debug.log('export completed', {
                 filename,
@@ -1678,10 +1808,10 @@ ${messageHtml}
                 elapsedMs: debug.timeMs(),
             });
             btn.textContent = '✅ 当前对话完成';
-            alert('✅ 当前对话 ZIP 导出完成，文本、HTML、图片和附件已打包到本地文件。');
+            showExporterNotice('当前对话 ZIP 导出完成，文本、HTML、图片和附件已打包到本地文件。', 'success');
         } catch (e) {
             console.error('[ChatGPT Exporter] 当前对话导出错误:', e);
-            alert(`当前对话导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            showExporterNotice(`当前对话导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`, 'error');
             btn.textContent = '⚠️ Error';
         } finally {
             setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
@@ -1692,12 +1822,12 @@ ${messageHtml}
         const btn = getExportButton();
         const conversationId = options.conversationId || getCurrentConversationIdFromUrl();
         if (!conversationId) {
-            alert('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。');
+            showExporterNotice('当前页面未识别到对话 ID。请打开一个具体对话页面后再试。', 'warning');
             return;
         }
         const cloudCfg = loadCloudConfig();
         if (!hasCompleteCloudConfig(cloudCfg)) {
-            alert('云存储配置不完整。请先配置并启用 OSS/COS 的 AK、SK、Bucket。');
+            showExporterNotice('云存储配置不完整。请先配置并启用 OSS/COS 的 AK、SK、Bucket。', 'warning');
             return;
         }
         btn.disabled = true;
@@ -1713,9 +1843,9 @@ ${messageHtml}
             btn.textContent = '📥 获取当前对话…';
             const convData = await getConversation(conversationId, workspaceId);
             const accountEmail = sanitizeNamePart(options.accountEmail || getCurrentAccountEmail() || 'unknown-account');
-            const baseName = `chatgpt_current_page_cloud_${accountEmail}_${conversationId}`;
+            const baseName = getExportBaseName(workspaceId ? 'team' : 'personal', accountEmail, workspaceId);
             const objectKey = buildCloudObjectKey(cloudCfg, baseName, 'json', Date.now());
-            debug.log('cloud json test start', {
+            debug.log('current cloud json export start', {
                 conversationId,
                 provider: cloudCfg.provider,
                 bucket: cloudCfg.bucket,
@@ -1732,29 +1862,29 @@ ${messageHtml}
 
             convData.__current_page_cloud_json_export = {
                 exported_at: new Date().toISOString(),
-                source: options.source || 'current_page_cloud_json_test',
+                source: options.source || 'manual_current_cloud_json',
                 page_url: location.href,
                 json_object_key: objectKey,
                 resources: uploadedResources,
             };
-            addExportFile(exportEntries, generateUniqueFilename(convData), JSON.stringify(convData, null, 2));
-            addExportFile(exportEntries, generateMarkdownFilename(convData), convertConversationToMarkdown(convData));
+            addExportFile(exportEntries, `${baseName}.json`, JSON.stringify(convData, null, 2));
+            addExportFile(exportEntries, `${baseName}.md`, convertConversationToMarkdown(convData));
 
             btn.textContent = '📄 生成本地 JSON…';
             const filename = objectKey.split('/').pop();
             const blob = downloadJsonExport(exportEntries, filename);
-            debug.log('cloud json test completed', {
+            debug.log('current cloud json export completed', {
                 filename,
                 localJsonBytes: blob.size,
                 uploadedCount: uploadedResources.filter(item => item.status === 'cloud_uploaded').length,
                 dedupedCount: uploadedResources.filter(item => item.status === 'deduped_by_hash').length,
                 failedCount: uploadedResources.filter(item => item.status === 'cloud_upload_failed').length,
             });
-            btn.textContent = '✅ 云图 JSON 完成';
-            alert('✅ 当前页云图 JSON 测试完成：图片已上传云端，本地 JSON 已写回云端图片地址。');
+            btn.textContent = '✅ 当前对话完成';
+            showExporterNotice('当前对话云端图片版 JSON 导出完成：图片已上传云端，本地 JSON 已写回云端图片地址。', 'success');
         } catch (e) {
             console.error('[ChatGPT Exporter] 当前页云图 JSON 测试错误:', e);
-            alert(`当前页云图 JSON 测试失败: ${e.message}。详情请查看控制台（F12 → Console）。`);
+            showExporterNotice(`当前对话云端图片版 JSON 导出失败: ${e.message}。详情请查看控制台（F12 → Console）。`, 'error');
             btn.textContent = '⚠️ Error';
         } finally {
             setTimeout(() => { btn.disabled = false; btn.textContent = 'Export Conversations'; }, 3000);
@@ -1769,7 +1899,10 @@ ${messageHtml}
         };
         if (autoConfirm) { proceed(); return; }
         const modeLabel = mode === 'team' ? '团队空间' : '个人空间';
-        if (confirm(`Chrome 扩展请求导出 ${modeLabel} 对话（来源: ${source}）。是否开始？`)) proceed();
+        showExporterConfirm(`Chrome 扩展请求导出 ${modeLabel} 对话（来源: ${source}）。是否开始？`, {
+            title: '开始导出',
+            okText: '开始',
+        }).then(confirmed => { if (confirmed) proceed(); });
     }
 
     function startAutoBackupIfNeeded() {
@@ -1929,12 +2062,14 @@ ${messageHtml}
 
     // --- 输入框 / 按钮公共样式 ---
     const S = {
-        input: 'width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:7px;font-size:14px;box-sizing:border-box;',
-        btn: (bg) => `padding:9px 18px;border:none;border-radius:8px;background:${bg};color:#fff;cursor:pointer;font-size:14px;font-weight:600;`,
+        input: 'width:100%;padding:8px 10px;border:1px solid #d9d9d9;border-radius:7px;font-size:14px;box-sizing:border-box;background:#fff;color:#0d0d0d;',
+        btn: (bg = '#0d0d0d') => `padding:9px 18px;border:1px solid ${bg};border-radius:8px;background:${bg};color:#fff;cursor:pointer;font-size:14px;font-weight:600;`,
+        ghostBtn: 'padding:10px 16px;border:1px solid #d9d9d9;border-radius:8px;background:#fff;color:#0d0d0d;cursor:pointer;',
+        choiceBtn: 'padding:16px;text-align:left;border:1px solid #d9d9d9;border-radius:8px;background:#fff;cursor:pointer;width:100%;color:#0d0d0d;',
     };
 
     function renderTabButton(id, label, active) {
-        return `<button id="${id}" style="flex:1;padding:10px 12px;border:1px solid ${active ? '#10a37f' : '#d1d5db'};border-radius:8px;background:${active ? '#ecfdf5' : '#fff'};color:${active ? '#047857' : '#374151'};font-size:14px;font-weight:700;cursor:pointer;">${label}</button>`;
+        return `<button id="${id}" style="flex:1;padding:10px 12px;border:1px solid ${active ? '#0d0d0d' : '#d9d9d9'};border-radius:8px;background:${active ? '#0d0d0d' : '#fff'};color:${active ? '#fff' : '#0d0d0d'};font-size:14px;font-weight:700;cursor:pointer;">${label}</button>`;
     }
 
     function renderCloudBackupHistoryTab() {
@@ -1949,7 +2084,7 @@ ${messageHtml}
                         <div style="font-weight:700;color:#111827;font-size:14px;">${escapeHtml(getCloudBackupKindLabel(row.kind))}</div>
                         <div style="color:#6b7280;font-size:12px;margin-top:3px;">${escapeHtml(formatHistoryTime(row.createdAt))} · ${escapeHtml(target)} · ${scope} · 第 ${escapeHtml(row.batchNo || 1)} 批</div>
                     </div>
-                    <span style="white-space:nowrap;background:#eef2ff;color:#4338ca;border-radius:99px;padding:3px 8px;font-size:12px;font-weight:700;">${provider}</span>
+                    <span style="white-space:nowrap;background:#f5f5f5;color:#0d0d0d;border:1px solid #d9d9d9;border-radius:99px;padding:3px 8px;font-size:12px;font-weight:700;">${provider}</span>
                 </div>
                 <div style="font-size:12px;color:#374151;line-height:1.6;">
                     <div>Bucket：<code style="word-break:break-all;">${escapeHtml(row.bucket || '-')}</code></div>
@@ -1965,7 +2100,7 @@ ${messageHtml}
         }).join('');
         const empty = `<div style="border:1px dashed #d1d5db;border-radius:8px;padding:18px;text-align:center;color:#6b7280;background:#f9fafb;font-size:13px;">暂无云端备份历史。成功上传后会自动记录在这里。</div>`;
         return `<h2 style="margin-top:0;margin-bottom:16px;font-size:18px;">云端备份历史</h2>
-            <div style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;padding:10px 12px;font-size:12px;color:#0369a1;margin-bottom:12px;">
+            <div style="background:#f7f7f7;border:1px solid #d9d9d9;border-radius:8px;padding:10px 12px;font-size:12px;color:#3f3f3f;margin-bottom:12px;">
                 自动备份只上传云端，不下载本地；手动本地备份完成后会立即同步一份云端备份。
             </div>
             <div id="cloud-history-list" style="display:flex;flex-direction:column;gap:10px;max-height:430px;overflow:auto;">${items || empty}</div>
@@ -2075,12 +2210,12 @@ ${messageHtml}
   <label style="display:block;font-size:13px;font-weight:600;margin-bottom:5px;">每日自动备份次数上限</label>
   <input id="cc-daily-limit" type="number" min="1" max="24" value="${Number(cfg.dailyLimit || 3)}" style="${S.input}">
 </div>
-<div id="cc-provider-hint" style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;padding:10px 12px;font-size:12px;color:#0369a1;margin-bottom:4px;"></div>
+<div id="cc-provider-hint" style="background:#f7f7f7;border:1px solid #d9d9d9;border-radius:8px;padding:10px 12px;font-size:12px;color:#3f3f3f;margin-bottom:4px;"></div>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;gap:10px;">
-  <button id="cc-test" style="${S.btn('#6366f1')}">🔌 测试连接</button>
+  <button id="cc-test" style="${S.btn()}">🔌 测试连接</button>
   <div style="display:flex;gap:10px;">
     <button id="cc-cancel" style="${S.btn('#6b7280')}">取消</button>
-    <button id="cc-save" style="${S.btn('#10a37f')}">保存配置</button>
+    <button id="cc-save" style="${S.btn()}">保存配置</button>
   </div>
 </div>
 <div id="cc-msg" style="margin-top:12px;font-size:13px;min-height:20px;text-align:center;"></div>`;
@@ -2151,28 +2286,28 @@ ${messageHtml}
             configStore.activeProvider = newCfg.provider;
             configStore.cloudConfigs[newCfg.provider] = normalizeCloudConfig(newCfg);
             saveCloudConfigStore(configStore);
-            setMsg('✅ 配置已保存！', '#059669');
+            setMsg('✅ 配置已保存！', '#0d0d0d');
             setTimeout(() => document.body.removeChild(overlay), 1200);
         };
 
         dialog.querySelector('#cc-test').onclick = async () => {
             const testCfg = Object.assign(readFormConfig(), { enabled: true });
             if (!testCfg.accessKeyId || !testCfg.accessKeySecret || !testCfg.bucket) {
-                setMsg('⚠️ 请先填写 AK、SK 和 Bucket 名称。', '#d97706');
+                setMsg('⚠️ 请先填写 AK、SK 和 Bucket 名称。', '#525252');
                 return;
             }
-            setMsg('🔌 测试上传中…', '#6366f1');
+            setMsg('🔌 测试上传中…', '#0d0d0d');
             const testContent = `ChatGPT Exporter 连接测试\n时间: ${new Date().toISOString()}\n提供商: ${testCfg.provider}`;
             const objectKey = buildCloudObjectKey(testCfg, 'connection-test', 'txt', 1);
             try {
                 const result = await cloudUpload(testCfg, objectKey, testContent, 'text/plain');
                 if (result.ok) {
-                    setMsg('✅ 连接成功！文件已上传到云存储。', '#059669');
+                    setMsg('✅ 连接成功！文件已上传到云存储。', '#0d0d0d');
                 } else {
-                    setMsg(`❌ 上传失败 (${result.status})：${result.message}`, '#dc2626');
+                    setMsg(`❌ 上传失败 (${result.status})：${result.message}`, '#404040');
                 }
             } catch (e) {
-                setMsg(`❌ 异常：${e.message}`, '#dc2626');
+                setMsg(`❌ 异常：${e.message}`, '#404040');
             }
         };
     }
@@ -2194,8 +2329,8 @@ ${messageHtml}
         dialog.id = 'export-dialog';
         Object.assign(dialog.style, {
             background: '#fff', padding: '24px', borderRadius: '12px',
-            boxShadow: '0 5px 15px rgba(0,0,0,.3)', width: '560px',
-            color: '#333', boxSizing: 'border-box', maxHeight: '90vh', overflowY: 'auto',
+            border: '1px solid #d9d9d9', boxShadow: '0 12px 36px rgba(0,0,0,.18)', width: '560px',
+            color: '#0d0d0d', boxSizing: 'border-box', maxHeight: '90vh', overflowY: 'auto',
         });
 
         const closeDialog = () => document.body.removeChild(overlay);
@@ -2203,8 +2338,8 @@ ${messageHtml}
         const renderStep = (step) => {
             const cloudCfg = loadCloudConfig();
             const cloudBadge = cloudCfg.enabled
-                ? `<span style="background:#d1fae5;color:#065f46;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;font-weight:600;">☁️ 云同步已启用</span>`
-                : `<span style="background:#f3f4f6;color:#6b7280;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;">仅本地</span>`;
+                ? `<span style="background:#0d0d0d;color:#fff;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;font-weight:600;">云同步已启用</span>`
+                : `<span style="background:#f5f5f5;color:#6b6b6b;font-size:11px;padding:2px 7px;border-radius:99px;margin-left:8px;">仅本地</span>`;
 
             const tabs = `<div style="display:flex;gap:8px;margin-bottom:18px;">
                 ${renderTabButton('export-tab', '导出', step !== 'history')}
@@ -2216,8 +2351,8 @@ ${messageHtml}
                 const detectedIds = detectAllWorkspaceIds();
                 html += `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">导出团队空间${cloudBadge}</h2>`;
                 if (detectedIds.length > 1) {
-                    html += `<div style="background:#eef2ff;border:1px solid #818cf8;border-radius:8px;padding:12px;margin-bottom:20px;">
-                        <p style="margin:0 0 12px;font-weight:bold;color:#4338ca;">🔎 检测到多个 Workspace，请选择:</p><div id="workspace-id-list">`;
+                    html += `<div style="background:#f7f7f7;border:1px solid #d9d9d9;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0 0 12px;font-weight:bold;color:#0d0d0d;">🔎 检测到多个 Workspace，请选择:</p><div id="workspace-id-list">`;
                     detectedIds.forEach((id, i) => {
                         html += `<label style="display:block;margin-bottom:8px;padding:8px;border-radius:6px;cursor:pointer;border:1px solid #ddd;background:#fff;">
                             <input type="radio" name="workspace_id" value="${id}" ${i === 0 ? 'checked' : ''}>
@@ -2225,38 +2360,52 @@ ${messageHtml}
                     });
                     html += `</div></div>`;
                 } else if (detectedIds.length === 1) {
-                    html += `<div style="background:#f0fdf4;border:1px solid #4ade80;border-radius:8px;padding:12px;margin-bottom:20px;">
-                        <p style="margin:0 0 8px;font-weight:bold;color:#166534;">✅ 已自动检测到 Workspace ID:</p>
-                        <code id="workspace-id-code" style="background:#e0e7ff;padding:4px 8px;border-radius:4px;font-family:monospace;color:#4338ca;word-break:break-all;">${detectedIds[0]}</code></div>`;
+                    html += `<div style="background:#f7f7f7;border:1px solid #d9d9d9;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0 0 8px;font-weight:bold;color:#0d0d0d;">✅ 已自动检测到 Workspace ID:</p>
+                        <code id="workspace-id-code" style="background:#f5f5f5;padding:4px 8px;border-radius:4px;font-family:monospace;color:#0d0d0d;word-break:break-all;">${detectedIds[0]}</code></div>`;
                 } else {
-                    html += `<div style="background:#fffbeb;border:1px solid #facc15;border-radius:8px;padding:12px;margin-bottom:20px;">
-                        <p style="margin:0;color:#92400e;">⚠️ 未能自动检测到 Workspace ID。</p>
-                        <p style="margin:8px 0 0;font-size:12px;color:#92400e;">请尝试刷新页面或打开一个团队对话，或在下方手动输入。</p></div>
+                    html += `<div style="background:#f7f7f7;border:1px solid #d9d9d9;border-radius:8px;padding:12px;margin-bottom:20px;">
+                        <p style="margin:0;color:#3f3f3f;">⚠️ 未能自动检测到 Workspace ID。</p>
+                        <p style="margin:8px 0 0;font-size:12px;color:#525252;">请尝试刷新页面或打开一个团队对话，或在下方手动输入。</p></div>
                         <label for="team-id-input" style="display:block;margin-bottom:8px;font-weight:bold;">手动输入 Team Workspace ID:</label>
                         <input type="text" id="team-id-input" placeholder="粘贴您的 Workspace ID (ws-...)" style="${S.input}">`;
                 }
                 html += `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;">
-                    <button id="back-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">返回</button>
-                    <button id="start-team-export-btn" style="${S.btn('#10a37f')}">开始导出 (JSON)</button></div>`;
+                    <button id="back-btn" style="${S.ghostBtn}">返回</button>
+                    <button id="start-team-export-btn" style="${S.btn()}">开始导出 (JSON)</button></div>`;
             } else if (step === 'history') {
                 html += renderCloudBackupHistoryTab();
+            } else if (step === 'current') {
+                html += `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">导出当前对话${cloudBadge}</h2>
+                    <div style="display:flex;flex-direction:column;gap:12px;">
+                        <button id="current-cloud-json-btn" style="${S.choiceBtn}">
+                            <strong style="font-size:16px;">云端图片版 JSON</strong>
+                            <p style="margin:4px 0 0;color:#6b6b6b;">图片和附件上传云端，JSON 写回云端地址，本地下载 JSON 包。</p></button>
+                        <button id="current-local-zip-btn" style="${S.choiceBtn}">
+                            <strong style="font-size:16px;">本地压缩版 ZIP</strong>
+                            <p style="margin:4px 0 0;color:#6b6b6b;">只导出当前对话，文本、HTML、图片和附件打包到本地 ZIP。</p></button>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;margin-top:20px;">
+                        <button id="back-btn" style="${S.ghostBtn}">返回</button>
+                        <button id="cancel-btn" style="${S.ghostBtn}">取消</button>
+                    </div>`;
             } else {
                 html += `<h2 style="margin-top:0;margin-bottom:20px;font-size:18px;">选择要导出的空间${cloudBadge}</h2>
                     <div style="display:flex;flex-direction:column;gap:12px;">
-                        <button id="select-personal-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
+                        <button id="select-personal-btn" style="${S.choiceBtn}">
                             <strong style="font-size:16px;">个人空间</strong>
-                            <p style="margin:4px 0 0;color:#666;">导出您个人账户下的所有对话。</p></button>
-                        <button id="select-current-btn" style="padding:16px;text-align:left;border:1px solid #7dd3fc;border-radius:8px;background:#f0f9ff;cursor:pointer;width:100%;">
-                            <strong style="font-size:16px;">当前对话（MVP 测试）</strong>
-                            <p style="margin:4px 0 0;color:#666;">只导出当前页面这一个对话，并一并归档图片和附件。</p></button>
-                        <button id="select-team-btn" style="padding:16px;text-align:left;border:1px solid #ccc;border-radius:8px;background:#f9fafb;cursor:pointer;width:100%;">
+                            <p style="margin:4px 0 0;color:#6b6b6b;">导出您个人账户下的所有对话，JSON 包保持正式格式。</p></button>
+                        <button id="select-current-btn" style="${S.choiceBtn}">
+                            <strong style="font-size:16px;">当前对话</strong>
+                            <p style="margin:4px 0 0;color:#6b6b6b;">只导出当前页面这个对话，可选择云端图片版或本地 ZIP。</p></button>
+                        <button id="select-team-btn" style="${S.choiceBtn}">
                             <strong style="font-size:16px;">团队空间</strong>
-                            <p style="margin:4px 0 0;color:#666;">导出团队空间下的对话，将自动检测 ID。</p></button>
-                        <button id="cloud-config-btn" style="padding:12px 16px;text-align:left;border:1px dashed #a5b4fc;border-radius:8px;background:#eef2ff;cursor:pointer;width:100%;color:#4338ca;font-weight:600;">
-                            ☁️ 云存储配置（OSS / COS）…</button>
+                            <p style="margin:4px 0 0;color:#6b6b6b;">导出团队空间下的对话，将自动检测 ID。</p></button>
+                        <button id="cloud-config-btn" style="${S.choiceBtn}font-weight:600;">
+                            云存储配置（OSS / COS）…</button>
                     </div>
                     <div style="display:flex;justify-content:flex-end;margin-top:20px;">
-                        <button id="cancel-btn" style="padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;">取消</button></div>`;
+                        <button id="cancel-btn" style="${S.ghostBtn}">取消</button></div>`;
             }
             dialog.innerHTML = html;
 
@@ -2265,15 +2414,19 @@ ${messageHtml}
 
             if (step === 'initial') {
                 dialog.querySelector('#select-personal-btn').onclick = () => { closeDialog(); startExportProcess('personal', null, { source: 'manual' }); };
-                dialog.querySelector('#select-current-btn').onclick = () => { closeDialog(); startCurrentConversationExport(); };
+                dialog.querySelector('#select-current-btn').onclick = () => renderStep('current');
                 dialog.querySelector('#select-team-btn').onclick = () => renderStep('team');
                 dialog.querySelector('#cancel-btn').onclick = closeDialog;
                 dialog.querySelector('#cloud-config-btn').onclick = () => { closeDialog(); showCloudConfigDialog(); };
             } else if (step === 'history') {
                 const rows = loadCloudBackupHistory();
                 dialog.querySelector('#cancel-btn').onclick = closeDialog;
-                dialog.querySelector('#cloud-history-clear').onclick = () => {
-                    if (!confirm('确认清空云端备份历史记录？此操作不会删除云端文件。')) return;
+                dialog.querySelector('#cloud-history-clear').onclick = async () => {
+                    const confirmed = await showExporterConfirm('确认清空云端备份历史记录？此操作不会删除云端文件。', {
+                        title: '清空历史',
+                        okText: '清空',
+                    });
+                    if (!confirmed) return;
                     clearCloudBackupHistory();
                     renderStep('history');
                 };
@@ -2291,6 +2444,11 @@ ${messageHtml}
                         btn.textContent = '已复制';
                     };
                 });
+            } else if (step === 'current') {
+                dialog.querySelector('#back-btn').onclick = () => renderStep('initial');
+                dialog.querySelector('#cancel-btn').onclick = closeDialog;
+                dialog.querySelector('#current-cloud-json-btn').onclick = () => { closeDialog(); startCurrentConversationCloudJsonTest(null, { source: 'manual_current_cloud_json' }); };
+                dialog.querySelector('#current-local-zip-btn').onclick = () => { closeDialog(); startCurrentConversationExport(null, { source: 'manual_current_zip' }); };
             } else {
                 dialog.querySelector('#back-btn').onclick = () => renderStep('initial');
                 dialog.querySelector('#start-team-export-btn').onclick = () => {
@@ -2301,7 +2459,10 @@ ${messageHtml}
                     if (rc) workspaceId = rc.value;
                     else if (ce) workspaceId = ce.textContent;
                     else if (ie) workspaceId = ie.value.trim();
-                    if (!workspaceId) { alert('请选择或输入一个有效的 Team Workspace ID！'); return; }
+                    if (!workspaceId) {
+                        showExporterNotice('请选择或输入一个有效的 Team Workspace ID。', 'warning');
+                        return;
+                    }
                     closeDialog();
                     startExportProcess('team', workspaceId, { source: 'manual' });
                 };
@@ -2323,41 +2484,11 @@ ${messageHtml}
             Object.assign(b.style, {
                 position: 'fixed', bottom: '24px', right: '24px', zIndex: '99997',
                 padding: '10px 14px', borderRadius: '8px', border: 'none', cursor: 'pointer',
-                fontWeight: 'bold', background: '#10a37f', color: '#fff', fontSize: '14px',
+                fontWeight: 'bold', background: '#0d0d0d', color: '#fff', fontSize: '14px',
                 boxShadow: '0 3px 12px rgba(0,0,0,.15)', userSelect: 'none',
             });
             b.onclick = showExportDialog;
             document.body.appendChild(b);
-        }
-
-        if (!document.getElementById('gpt-export-current-test-btn')) {
-            const testBtn = document.createElement('button');
-            testBtn.id = 'gpt-export-current-test-btn';
-            testBtn.textContent = '测试导出本页 ZIP';
-            testBtn.title = '临时测试：只导出当前对话页文本和图片，不上传云端';
-            Object.assign(testBtn.style, {
-                position: 'fixed', bottom: '72px', right: '24px', zIndex: '99997',
-                padding: '9px 12px', borderRadius: '8px', border: '1px solid #7dd3fc', cursor: 'pointer',
-                fontWeight: 'bold', background: '#f0f9ff', color: '#0369a1', fontSize: '13px',
-                boxShadow: '0 3px 12px rgba(0,0,0,.12)', userSelect: 'none',
-            });
-            testBtn.onclick = () => startCurrentConversationExport(null, { source: 'current_page_test' });
-            document.body.appendChild(testBtn);
-        }
-
-        if (!document.getElementById('gpt-export-current-cloud-json-test-btn')) {
-            const cloudJsonBtn = document.createElement('button');
-            cloudJsonBtn.id = 'gpt-export-current-cloud-json-test-btn';
-            cloudJsonBtn.textContent = '测试云图 JSON';
-            cloudJsonBtn.title = '临时测试：当前页图片上传云端，本地 JSON 只写云端图片地址';
-            Object.assign(cloudJsonBtn.style, {
-                position: 'fixed', bottom: '118px', right: '24px', zIndex: '99997',
-                padding: '9px 12px', borderRadius: '8px', border: '1px solid #86efac', cursor: 'pointer',
-                fontWeight: 'bold', background: '#f0fdf4', color: '#166534', fontSize: '13px',
-                boxShadow: '0 3px 12px rgba(0,0,0,.12)', userSelect: 'none',
-            });
-            cloudJsonBtn.onclick = () => startCurrentConversationCloudJsonTest(null, { source: 'current_page_cloud_json_test' });
-            document.body.appendChild(cloudJsonBtn);
         }
     }
 
