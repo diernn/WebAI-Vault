@@ -7,7 +7,7 @@
 当前项目包含两部分：
 
 - `scripts/chatgpt-exporter-enhanced.js`：ChatGPT 网页端导出适配器，支持本地 JSON 导出、OSS/COS 云存储上传、自动备份。
-- `html/`：本地 AI 会话阅读器，支持读取导出 JSON、浏览历史会话、继续对话、AI 配置测试、快捷提示词、实时 Markdown 流式渲染。
+- `html/`：本地 AI 会话阅读器，支持读取导出 JSON、浏览历史会话、继续对话、系统设置、快捷提示词、实时 Markdown 流式渲染。
 
 ## 目录结构
 
@@ -107,9 +107,11 @@ data/backup/ai/chatgpt-export/**/*.json
 - 基于当前会话继续对话，模型接口采用 OpenAI-compatible 协议。
 - 用户消息和 AI 回复会写回当前选定 JSON。
 
-## AI 配置
+## 系统设置
 
-点击右上角 `AI 配置`，填写：
+点击右上角 `系统设置`，可配置模型、提示词和云存储。
+
+模型配置填写：
 
 - 接口模式：`SSE 流式` 或 `JSON 一次性`
 - Base URL：OpenAI 兼容接口地址，例如 `https://api.openai.com/v1`
@@ -117,6 +119,17 @@ data/backup/ai/chatgpt-export/**/*.json
 - Model
 
 点击 `测试配置` 可验证当前模型配置是否可用。
+
+云存储配置填写：
+
+- 云服务商：阿里云 OSS 或腾讯云 COS
+- AccessKey ID / AccessKey Secret
+- Bucket
+- Region
+- 自定义 Endpoint（可选）
+- 签名有效期（秒）
+
+阅读器展示云端图片时会按该配置为 `cloud_image_url` 生成临时签名 URL；原始导出 JSON 不会被修改。
 
 说明：
 
@@ -243,4 +256,4 @@ SSE 流式
 
 - 写回功能会修改当前选中的导出 JSON 文件。
 - 建议定期保留原始导出文件备份。
-- API Key 仅保存在当前浏览器 `localStorage`，模型请求由本地服务代理发出。
+- 系统设置会保存到本地 `data/localized/system-settings.json`，用于模型请求和云端图片签名。
